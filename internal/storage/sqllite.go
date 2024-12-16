@@ -1,0 +1,316 @@
+package storage
+
+import (
+	"cmd/main.go/models"
+	"database/sql"
+	"errors"
+	"fmt"
+	_ "github.com/mattn/go-sqlite3"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type Storage interface {
+	FindCar(car string) ([]models.PriceList, error)
+	AddCar(car string, contractor string) error
+	getContractorID(contractor string) (int, error)
+	CreatePriceList(priceList *models.PriceList) error
+	UpdatePriceList(priceList *models.PriceList) error
+	FindPriceListByID(priceListID int) (models.PriceList, error)
+	FindPriceListsByContractorID(contractorID int) ([]models.PriceList, error)
+	FindContractorById(name string) (*models.Contractor, error)
+	UpdateContractor(contractor *models.Contractor) error
+	UpdateContractorName(contractorID int, newName string) error
+	RemoveMachine(contractorID int, number string) error
+
+	Close() error
+}
+
+type storage struct {
+	db *sql.DB
+}
+
+func (s *storage) FindPriceListByID(priceListID int) (models.PriceList, error) {
+	var priceList models.PriceList
+	err := s.db.QueryRow("SELECT * FROM price_lists WHERE id =?", priceListID).Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID)
+	if err == sql.ErrNoRows {
+		return priceList, fmt.Errorf("price list with id %d not found", priceListID)
+	} else if err != nil {
+		return priceList, err
+	}
+	return priceList, nil
+}
+
+// Close закрывает подключение к базе данных
+func (s *storage) Close() error {
+	return s.db.Close()
+}
+
+func (s *storage) getContractorID(contractor string) (int, error) {
+	var id int
+	err := s.db.QueryRow("SELECT id FROM contractors WHERE name = ?", contractor).Scan(&id)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			// Если контрагент не найден, возвращаем ошибку
+			return 0, fmt.Errorf("contractor with name '%s' not found", contractor)
+		}
+		// Если произошла другая ошибка
+		return 0, err
+	}
+	return id, nil
+}
+
+// NewStorage создает новое подключение к SQLite и создает файл базы данных, если он не существует
+func NewStorage(dbPath string) (Storage, error) {
+	// Создаём директорию, если её нет
+	dir := filepath.Dir(dbPath)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		if err := os.MkdirAll(dir, os.ModePerm); err != nil {
+			return nil, fmt.Errorf("не удалось создать директорию %s: %v", dir, err)
+		}
+	}
+
+	// Проверяем, существует ли файл базы данных
+	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+		// Если файл не существует, создаем его
+		file, err := os.Create(dbPath)
+		if err != nil {
+			return nil, fmt.Errorf("не удалось создать файл базы данных %s: %v", dbPath, err)
+		}
+		file.Close()
+	}
+
+	// Подключаемся к базе данных
+	db, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("не удалось подключиться к базе данных: %v", err)
+	}
+
+	// Инициализируем схему базы данных
+	err = (&storage{db: db}).InitSchema()
+	if err != nil {
+		return nil, fmt.Errorf("ошибка инициализации схемы базы данных: %v", err)
+	}
+
+	return &storage{db: db}, nil
+}
+
+func (s *storage) AddCar(car string, contractor string) error {
+	contractorID, err := s.getContractorID(contractor)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.db.Exec("INSERT INTO machines (number, contractor_id) VALUES (?,?)", car, contractorID)
+	return err
+}
+
+func (s *storage) FindCar(number string) ([]models.PriceList, error) {
+	number = strings.ToLower(number)
+
+	// Найдём контрагента по номеру машины
+	query := `
+SELECT c.id, c.name
+FROM machines m
+JOIN contractors c ON m.contractor_id = c.id
+WHERE LOWER(m.number) = ?
+	`
+	contractor := &models.Contractor{}
+	row := s.db.QueryRow(query, number)
+
+	if err := row.Scan(&contractor.ID, &contractor.Name); err != nil {
+		if err == sql.ErrNoRows {
+			// Возвращаем осмысленную ошибку
+			return nil, fmt.Errorf("Car not found")
+		}
+		return nil, err
+	}
+
+	// Теперь ищем все прайслисты для этого контрагента
+	priceListQuery := `
+SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, contractor_id
+FROM price_lists
+WHERE contractor_id = ?
+	`
+	rows, err := s.db.Query(priceListQuery, contractor.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var priceLists []models.PriceList
+	for rows.Next() {
+		priceList := models.PriceList{}
+		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+			return nil, err
+		}
+		priceLists = append(priceLists, priceList)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return priceLists, nil
+}
+
+// InitSchema инициализирует схему базы данных
+func (s *storage) InitSchema() error {
+	schema := `
+CREATE TABLE IF NOT EXISTS contractors (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS machines (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	number TEXT NOT NULL UNIQUE,
+	contractor_id INTEGER NOT NULL,
+	FOREIGN KEY (contractor_id) REFERENCES contractors (id)
+);
+
+CREATE TABLE IF NOT EXISTS price_lists (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	driver_price REAL NOT NULL,
+	dispatcher_price REAL NOT NULL,
+	price_per_cube REAL NOT NULL,
+	description TEXT,
+	contractor_id INTEGER,
+	FOREIGN KEY (contractor_id) REFERENCES contractors (id)
+);
+	`
+	_, err := s.db.Exec(schema)
+	return err
+}
+
+// PriceLists
+func (s *storage) CreatePriceList(priceList *models.PriceList) error {
+	_, err := s.db.Exec(`INSERT INTO price_lists (name, driver_price, dispatcher_price, price_per_cube, description, contractor_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.PricePerCube, priceList.Description, priceList.ContractorID)
+	return err
+}
+
+func (s *storage) UpdatePriceList(priceList *models.PriceList) error {
+	_, err := s.db.Exec(`UPDATE price_lists SET name = ?, driver_price = ?, dispatcher_price = ?, price_per_cube = ?, description = ?, contractor_id = ? WHERE id = ?`,
+		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.PricePerCube, priceList.Description, priceList.ContractorID, priceList.ID)
+	return err
+}
+
+func (s *storage) FindPriceListByName(name string) (*models.PriceList, error) {
+	query := `
+SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, contractor_id
+FROM price_lists
+WHERE name = ?
+	`
+	priceList := &models.PriceList{}
+	row := s.db.QueryRow(query, name)
+	if err := row.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return priceList, nil
+}
+
+// FindPriceListsByContractorID — метод для поиска прайс-листов по ID контрагента
+func (s *storage) FindPriceListsByContractorID(contractorID int) ([]models.PriceList, error) {
+	query := `
+		SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, contractor_id
+		FROM price_lists
+		WHERE contractor_id = ?`
+
+	rows, err := s.db.Query(query, contractorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var priceLists []models.PriceList
+	for rows.Next() {
+		var priceList models.PriceList
+		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+			return nil, err
+		}
+		priceLists = append(priceLists, priceList)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return priceLists, nil
+}
+
+// Contractors
+func (s *storage) FindContractorByName(name string) (*models.Contractor, error) {
+	query := `SELECT id, name FROM contractors WHERE name = ?`
+	contractor := &models.Contractor{}
+	row := s.db.QueryRow(query, name)
+	if err := row.Scan(&contractor.ID, &contractor.Name); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return contractor, nil
+}
+
+func (s *storage) FindContractorById(id string) (*models.Contractor, error) {
+	query := `SELECT id, name FROM contractors WHERE id = ?`
+	contractor := &models.Contractor{}
+	row := s.db.QueryRow(query, id)
+
+	// Логируем запрос для отладки
+	log.Printf("Executing query: %s with id %s", query, id)
+
+	if err := row.Scan(&contractor.ID, &contractor.Name); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, errors.New("Contractor not found")
+		}
+		log.Printf("Error scanning row: %v", err) // Логируем ошибку
+		return nil, err
+	}
+	return contractor, nil
+}
+
+func (s *storage) UpdateContractor(contractor *models.Contractor) error {
+	_, err := s.db.Exec(`UPDATE contractors SET name = ? WHERE id = ?`, contractor.Name, contractor.ID)
+	return err
+}
+
+func (s *storage) FindPriceListForContractor(contractorID int64) ([]*models.PriceList, error) {
+	query := `
+SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, contractor_id
+FROM price_lists
+WHERE contractor_id = ?
+	`
+	rows, err := s.db.Query(query, contractorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var priceLists []*models.PriceList
+	for rows.Next() {
+		priceList := &models.PriceList{}
+		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+			return nil, err
+		}
+		priceLists = append(priceLists, priceList)
+	}
+	return priceLists, nil
+}
+
+// Метод обновления имени контрагента в хранилище
+func (s *storage) UpdateContractorName(contractorID int, newName string) error {
+	_, err := s.db.Exec("UPDATE contractors SET name = ? WHERE id = ?", newName, contractorID)
+	return err
+}
+func (s *storage) RemoveMachine(contractorID int, number string) error {
+	_, err := s.db.Exec("DELETE FROM machines WHERE contractor_id = ? AND number = ?", contractorID, number)
+	return err
+}
