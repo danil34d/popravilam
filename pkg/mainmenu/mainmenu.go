@@ -2,6 +2,7 @@ package mainmenu
 
 import (
 	"cmd/main.go/pkg/carmenu"
+	"cmd/main.go/pkg/contractors"
 	pricelist "cmd/main.go/pkg/pricelists"
 	"cmd/main.go/pkg/state"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api"
@@ -37,6 +38,10 @@ func (m *MainMenu) Handle(update tgbotapi.Update, user *state.UserContext) state
 			user.SetState(&pricelist.PriceListMenu{}) // Переход в состояние для прайслистов
 			return user.Main                          // Не вызываем ShowMenu здесь
 		case "/contractors":
+			user.SetState(&contractors.ContractorsMenu{})
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента:")
+			user.Bot.Send(msg)
+			user.GetState().ShowMenu(update, user)
 			return user.Main
 		default:
 			return m
@@ -61,6 +66,10 @@ func (m *MainMenu) Handle(update tgbotapi.Update, user *state.UserContext) state
 			user.GetState().ShowMenu(update, user)
 			return user.Main // Не вызываем ShowMenu здесь
 		case "/contractors":
+			user.SetState(&contractors.ContractorsMenu{Step: 1})
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите ID контрагента:")
+			user.Bot.Send(msg)
+
 			return user.Main
 		default:
 			return m

@@ -16,6 +16,7 @@ type Storage interface {
 	FindCar(car string) ([]models.PriceList, error)
 	AddCar(car string, contractor string) error
 	getContractorID(contractor string) (int, error)
+	CreateContractor(contractor models.Contractor) error
 	CreatePriceList(priceList *models.PriceList) error
 	UpdatePriceList(priceList *models.PriceList) error
 	FindPriceListByID(priceListID int) (models.PriceList, error)
@@ -30,6 +31,11 @@ type Storage interface {
 
 type storage struct {
 	db *sql.DB
+}
+
+func (s *storage) CreateContractor(contractor models.Contractor) error {
+	_, err := s.db.Exec("INSERT INTO contractors (name) VALUES (?)", contractor.Name)
+	return err
 }
 
 func (s *storage) FindPriceListByID(priceListID int) (models.PriceList, error) {
@@ -97,13 +103,8 @@ func NewStorage(dbPath string) (Storage, error) {
 	return &storage{db: db}, nil
 }
 
-func (s *storage) AddCar(car string, contractor string) error {
-	contractorID, err := s.getContractorID(contractor)
-	if err != nil {
-		return err
-	}
-
-	_, err = s.db.Exec("INSERT INTO machines (number, contractor_id) VALUES (?,?)", car, contractorID)
+func (s *storage) AddCar(car string, contractorID string) error {
+	_, err := s.db.Exec("INSERT INTO machines (number, contractor_id) VALUES (?,?)", car, contractorID)
 	return err
 }
 

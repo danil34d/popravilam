@@ -63,7 +63,7 @@ func (s *WaitingForCarNumber) Handle(update tgbotapi.Update, user *state.UserCon
 	case "waiting_for_confirmation":
 		confirmation := update.Message.Text
 		if confirmation == "Да" || confirmation == "да" {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента, к которому привязать машину, или 0, чтобы вернуться:")
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента, к которому привязать машину")
 			user.Bot.Send(msg)
 			s.Step = "waiting_for_contractor"
 		} else {
@@ -89,7 +89,8 @@ func (s *WaitingForCarNumber) Handle(update tgbotapi.Update, user *state.UserCon
 		if err != nil {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка при добавлении машины.")
 			user.Bot.Send(msg)
-			user.SetState(user.Main) // Возвращаемся в главное меню в случае ошибки
+			user.SetState(user.Main)
+			user.GetState().ShowMenu(update, user)
 		} else {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Машина '%s' успешно добавлена к контрагенту %d.", s.carNumber, contractorID))
 			user.Bot.Send(msg)

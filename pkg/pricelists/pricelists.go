@@ -49,6 +49,8 @@ func (s *PriceListMenu) Handle(update tgbotapi.Update, user *state.UserContext) 
 			return user.GetState()
 
 		case "edit_price_list":
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите ID прайслиста")
+			user.Bot.Send(msg)
 			user.SetState(&EditPriceList{Step: 1})
 			return user.GetState()
 
@@ -292,6 +294,8 @@ func (e *EditPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Прайс-лист успешно обновлен!")
 			user.Bot.Send(msg)
 			user.SetState(user.Main)
+
+			user.GetState().ShowMenu(update, user)
 		}
 	}
 
@@ -301,6 +305,7 @@ func (e *EditPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 type ShowPriceList struct {
 	Step                 int
 	SelectedContractorID int
+	ChatID               int64
 }
 
 func (s *ShowPriceList) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
@@ -308,11 +313,15 @@ func (s *ShowPriceList) ShowMenu(update tgbotapi.Update, user *state.UserContext
 func (s *ShowPriceList) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
 	switch s.Step {
 	case 0:
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента, чтобы получить список его прайс-листов:")
-		user.Bot.Send(msg)
-		s.Step = 1
-		return s
-
+		if s.ChatID > 0 {
+			msg := tgbotapi.NewMessage(s.ChatID, "Введите ID контрагента, чтобы получить список его прайс-листов:")
+			user.Bot.Send(msg)
+		} else {
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента, чтобы получить список его прайс-листов:")
+			user.Bot.Send(msg)
+			s.Step = 1
+			return s
+		}
 	case 1:
 		contractorID, err := parseIDFromMessage(update.Message.Text)
 		if err != nil {
