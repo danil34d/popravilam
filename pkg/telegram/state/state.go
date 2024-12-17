@@ -2,6 +2,7 @@ package state
 
 import (
 	"cmd/main.go/internal/storage"
+	"cmd/main.go/pkg/excel"
 	"fmt"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api"
 )
@@ -17,6 +18,7 @@ type UserContext struct {
 	Bot     *tgbotapi.BotAPI
 	Storage storage.Storage
 	Main    State
+	Ex      excel.Excel
 }
 
 // SetState изменяет текущее состояние и сохраняет старое в историю

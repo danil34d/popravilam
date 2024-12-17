@@ -2,7 +2,7 @@ package contractors
 
 import (
 	"cmd/main.go/models"
-	"cmd/main.go/pkg/state"
+	"cmd/main.go/pkg/telegram/state"
 	"fmt"
 	"strconv"
 
@@ -103,7 +103,7 @@ func (s *ContractorsMenu) Handle(update tgbotapi.Update, user *state.UserContext
 				user.Main.ShowMenu(update, user) // Отображаем главное меню
 				return user.Main
 			}
-			msgText := models.ToMessage(priceLists)
+			msgText := models.PriecListToMessage(priceLists)
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, msgText)
 			msg.ParseMode = "Markdown"
 			user.Bot.Send(msg)

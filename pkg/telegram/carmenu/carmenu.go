@@ -2,7 +2,7 @@ package carmenu
 
 import (
 	"cmd/main.go/models"
-	"cmd/main.go/pkg/state"
+	"cmd/main.go/pkg/telegram/state"
 	"fmt"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api"
 	"strconv"
@@ -52,7 +52,7 @@ func (s *WaitingForCarNumber) Handle(update tgbotapi.Update, user *state.UserCon
 		}
 
 		// Формируем сообщение с прайслистами
-		message := models.ToMessage(priceLists)
+		message := models.PriecListToMessage(priceLists)
 		msg := tgbotapi.NewMessage(update.Message.Chat.ID, message)
 		user.Bot.Send(msg)
 		user.SetState(user.Main)

@@ -2,7 +2,7 @@ package pricelist
 
 import (
 	"cmd/main.go/models"
-	"cmd/main.go/pkg/state"
+	"cmd/main.go/pkg/telegram/state"
 	"strings"
 
 	"fmt"
@@ -341,7 +341,7 @@ func (s *ShowPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 			return user.Main
 		}
 
-		msgText := models.ToMessage(priceLists)
+		msgText := models.PriecListToMessage(priceLists)
 		msg := tgbotapi.NewMessage(update.Message.Chat.ID, msgText)
 		msg.ParseMode = "Markdown"
 		user.Bot.Send(msg)

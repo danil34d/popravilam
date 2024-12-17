@@ -1,10 +1,11 @@
 package mainmenu
 
 import (
-	"cmd/main.go/pkg/carmenu"
-	"cmd/main.go/pkg/contractors"
-	pricelist "cmd/main.go/pkg/pricelists"
-	"cmd/main.go/pkg/state"
+	"cmd/main.go/pkg/telegram/carmenu"
+	"cmd/main.go/pkg/telegram/contractors"
+	"cmd/main.go/pkg/telegram/mainpricelist"
+	"cmd/main.go/pkg/telegram/pricelists"
+	"cmd/main.go/pkg/telegram/state"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api"
 	"log"
 )
@@ -25,10 +26,11 @@ func (m *MainMenu) Handle(update tgbotapi.Update, user *state.UserContext) state
 			user.SetState(&carmenu.WaitingForCarNumber{Step: ""}) // Инициализация состояния
 			return nil
 		case "/show_main_price_list":
-			// Переход в состояние для отображения прайслиста
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Пока не разработано")
-			user.Bot.Send(msg)
+			log.Println("Кнопка 'Показать прайслист' нажата")
+			user.SetState(&mainpricelist.MainPriceList{})
+			user.GetState().ShowMenu(update, user)
 			return nil
+
 		case "/pricelists":
 			if user.Main == nil {
 				log.Println("Ошибка: user.Main не инициализирован")
@@ -57,9 +59,11 @@ func (m *MainMenu) Handle(update tgbotapi.Update, user *state.UserContext) state
 			user.SetState(&carmenu.WaitingForCarNumber{Step: ""})
 			return nil
 		case "/show_main_price_list":
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Пока не разработано")
-			user.Bot.Send(msg)
+			log.Println("Кнопка 'Показать прайслист' нажата")
+			user.SetState(&mainpricelist.MainPriceList{})
+			user.GetState().ShowMenu(update, user)
 			return nil
+
 		case "/pricelists":
 			// Переход в меню прайслистов
 			user.SetState(&pricelist.PriceListMenu{ChatID: update.CallbackQuery.Message.Chat.ID}) // Переход в состояние для прайслистов

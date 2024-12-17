@@ -499,7 +499,7 @@
     </routine>
     <schema id="191" parent="1" name="main">
       <Current>1</Current>
-      <LastIntrospectionLocalTimestamp>2024-12-16.12:13:46</LastIntrospectionLocalTimestamp>
+      <LastIntrospectionLocalTimestamp>2024-12-17.08:06:24</LastIntrospectionLocalTimestamp>
     </schema>
     <argument id="192" parent="16">
       <ArgumentDirection>R</ArgumentDirection>
@@ -1592,135 +1592,184 @@
     </argument>
     <table id="555" parent="191" name="contractors"/>
     <table id="556" parent="191" name="machines"/>
-    <table id="557" parent="191" name="price_lists"/>
-    <table id="558" parent="191" name="sqlite_master">
+    <table id="557" parent="191" name="main_price_list"/>
+    <table id="558" parent="191" name="price_lists"/>
+    <table id="559" parent="191" name="sqlite_master">
       <System>1</System>
     </table>
-    <table id="559" parent="191" name="sqlite_sequence">
+    <table id="560" parent="191" name="sqlite_sequence">
       <System>1</System>
     </table>
-    <column id="560" parent="555" name="id">
+    <column id="561" parent="555" name="id">
       <AutoIncrement>1</AutoIncrement>
       <Position>1</Position>
       <StoredType>INTEGER|0s</StoredType>
     </column>
-    <column id="561" parent="555" name="name">
+    <column id="562" parent="555" name="name">
       <NotNull>1</NotNull>
       <Position>2</Position>
       <StoredType>TEXT|0s</StoredType>
     </column>
-    <index id="562" parent="555" name="sqlite_autoindex_contractors_1">
+    <index id="563" parent="555" name="sqlite_autoindex_contractors_1">
       <ColNames>name</ColNames>
       <NameSurrogate>1</NameSurrogate>
       <Unique>1</Unique>
     </index>
-    <key id="563" parent="555">
+    <key id="564" parent="555">
       <ColNames>id</ColNames>
       <Primary>1</Primary>
     </key>
-    <key id="564" parent="555">
+    <key id="565" parent="555">
       <ColNames>name</ColNames>
       <UnderlyingIndexName>sqlite_autoindex_contractors_1</UnderlyingIndexName>
     </key>
-    <column id="565" parent="556" name="id">
+    <column id="566" parent="556" name="id">
       <AutoIncrement>1</AutoIncrement>
       <Position>1</Position>
       <StoredType>INTEGER|0s</StoredType>
     </column>
-    <column id="566" parent="556" name="number">
+    <column id="567" parent="556" name="number">
       <NotNull>1</NotNull>
       <Position>2</Position>
       <StoredType>TEXT|0s</StoredType>
     </column>
-    <column id="567" parent="556" name="contractor_id">
+    <column id="568" parent="556" name="contractor_id">
       <NotNull>1</NotNull>
       <Position>3</Position>
       <StoredType>INTEGER|0s</StoredType>
     </column>
-    <foreign-key id="568" parent="556">
+    <foreign-key id="569" parent="556">
       <ColNames>contractor_id</ColNames>
       <RefColNames>id</RefColNames>
       <RefTableName>contractors</RefTableName>
     </foreign-key>
-    <index id="569" parent="556" name="sqlite_autoindex_machines_1">
+    <index id="570" parent="556" name="sqlite_autoindex_machines_1">
       <ColNames>number</ColNames>
       <NameSurrogate>1</NameSurrogate>
       <Unique>1</Unique>
     </index>
-    <key id="570" parent="556">
+    <key id="571" parent="556">
       <ColNames>id</ColNames>
       <Primary>1</Primary>
     </key>
-    <key id="571" parent="556">
+    <key id="572" parent="556">
       <ColNames>number</ColNames>
       <UnderlyingIndexName>sqlite_autoindex_machines_1</UnderlyingIndexName>
     </key>
-    <column id="572" parent="557" name="id">
+    <column id="573" parent="557" name="id">
       <AutoIncrement>1</AutoIncrement>
       <Position>1</Position>
       <StoredType>INTEGER|0s</StoredType>
     </column>
-    <column id="573" parent="557" name="name">
+    <column id="574" parent="557" name="name">
       <NotNull>1</NotNull>
       <Position>2</Position>
       <StoredType>TEXT|0s</StoredType>
     </column>
-    <column id="574" parent="557" name="driver_price">
+    <column id="575" parent="557" name="driver_price">
       <NotNull>1</NotNull>
       <Position>3</Position>
       <StoredType>REAL|0s</StoredType>
     </column>
-    <column id="575" parent="557" name="dispatcher_price">
+    <column id="576" parent="557" name="dispatcher_price">
       <NotNull>1</NotNull>
       <Position>4</Position>
       <StoredType>REAL|0s</StoredType>
     </column>
-    <column id="576" parent="557" name="price_per_cube">
+    <column id="577" parent="557" name="price_per_cube">
       <NotNull>1</NotNull>
       <Position>5</Position>
       <StoredType>REAL|0s</StoredType>
     </column>
-    <column id="577" parent="557" name="description">
+    <column id="578" parent="557" name="description">
       <Position>6</Position>
       <StoredType>TEXT|0s</StoredType>
     </column>
-    <column id="578" parent="557" name="contractor_id">
+    <column id="579" parent="557" name="is_washing_required">
+      <DefaultExpression>0</DefaultExpression>
+      <NotNull>1</NotNull>
+      <Position>7</Position>
+      <StoredType>BOOLEAN|0s</StoredType>
+    </column>
+    <index id="580" parent="557" name="sqlite_autoindex_main_price_list_1">
+      <ColNames>name</ColNames>
+      <NameSurrogate>1</NameSurrogate>
+      <Unique>1</Unique>
+    </index>
+    <key id="581" parent="557">
+      <ColNames>id</ColNames>
+      <Primary>1</Primary>
+    </key>
+    <key id="582" parent="557">
+      <ColNames>name</ColNames>
+      <UnderlyingIndexName>sqlite_autoindex_main_price_list_1</UnderlyingIndexName>
+    </key>
+    <column id="583" parent="558" name="id">
+      <AutoIncrement>1</AutoIncrement>
+      <Position>1</Position>
+      <StoredType>INTEGER|0s</StoredType>
+    </column>
+    <column id="584" parent="558" name="name">
+      <NotNull>1</NotNull>
+      <Position>2</Position>
+      <StoredType>TEXT|0s</StoredType>
+    </column>
+    <column id="585" parent="558" name="driver_price">
+      <NotNull>1</NotNull>
+      <Position>3</Position>
+      <StoredType>REAL|0s</StoredType>
+    </column>
+    <column id="586" parent="558" name="dispatcher_price">
+      <NotNull>1</NotNull>
+      <Position>4</Position>
+      <StoredType>REAL|0s</StoredType>
+    </column>
+    <column id="587" parent="558" name="price_per_cube">
+      <NotNull>1</NotNull>
+      <Position>5</Position>
+      <StoredType>REAL|0s</StoredType>
+    </column>
+    <column id="588" parent="558" name="description">
+      <Position>6</Position>
+      <StoredType>TEXT|0s</StoredType>
+    </column>
+    <column id="589" parent="558" name="contractor_id">
       <Position>7</Position>
       <StoredType>INTEGER|0s</StoredType>
     </column>
-    <foreign-key id="579" parent="557">
+    <foreign-key id="590" parent="558">
       <ColNames>contractor_id</ColNames>
       <RefColNames>id</RefColNames>
       <RefTableName>contractors</RefTableName>
     </foreign-key>
-    <key id="580" parent="557">
+    <key id="591" parent="558">
       <ColNames>id</ColNames>
       <Primary>1</Primary>
     </key>
-    <column id="581" parent="558" name="type">
+    <column id="592" parent="559" name="type">
       <Position>1</Position>
       <StoredType>TEXT|0s</StoredType>
     </column>
-    <column id="582" parent="558" name="name">
+    <column id="593" parent="559" name="name">
       <Position>2</Position>
       <StoredType>TEXT|0s</StoredType>
     </column>
-    <column id="583" parent="558" name="tbl_name">
+    <column id="594" parent="559" name="tbl_name">
       <Position>3</Position>
       <StoredType>TEXT|0s</StoredType>
     </column>
-    <column id="584" parent="558" name="rootpage">
+    <column id="595" parent="559" name="rootpage">
       <Position>4</Position>
       <StoredType>INT|0s</StoredType>
     </column>
-    <column id="585" parent="558" name="sql">
+    <column id="596" parent="559" name="sql">
       <Position>5</Position>
       <StoredType>TEXT|0s</StoredType>
     </column>
-    <column id="586" parent="559" name="name">
+    <column id="597" parent="560" name="name">
       <Position>1</Position>
     </column>
-    <column id="587" parent="559" name="seq">
+    <column id="598" parent="560" name="seq">
       <Position>2</Position>
     </column>
   </database-model>

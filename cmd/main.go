@@ -2,8 +2,9 @@ package main
 
 import (
 	"cmd/main.go/internal/storage"
-	"cmd/main.go/pkg/mainmenu"
-	"cmd/main.go/pkg/state"
+	"cmd/main.go/pkg/excel"
+	"cmd/main.go/pkg/telegram/mainmenu"
+	"cmd/main.go/pkg/telegram/state"
 	"log"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api"
@@ -32,17 +33,23 @@ func main() {
 	}
 
 	// Инициализация хранилища
-	mystorage, err := storage.NewStorage("./data/mydatabase.db")
+	mystorage, db, err := storage.NewStorage("./data/mydatabase.db")
 	if err != nil {
 		panic(err)
 	}
 	defer mystorage.Close()
+
+	exc, err := excel.NewExcelimpl(db, "./xslss")
+	if err != nil {
+		panic("эксель слой не загрузился")
+	}
 
 	// Создаем контекст пользователя для обработки состояний
 	userContext := &state.UserContext{
 		Bot:     bot,
 		Main:    &mainmenu.MainMenu{},
 		Storage: mystorage,
+		Ex:      exc,
 	}
 
 	// Устанавливаем начальное состояние для бота (главное меню)
@@ -54,8 +61,9 @@ func main() {
 		if update.Message != nil || update.CallbackQuery != nil {
 			// Если это первое сообщение пользователя, показываем главное меню
 			if update.Message != nil && update.Message.Text == "/start" {
-				// Показываем меню при первом взаимодействии
-				userContext.GetState().ShowMenu(update, userContext)
+				// Показываем главное меню
+				userContext.SetState(userContext.Main)
+				userContext.Main.ShowMenu(update, userContext)
 			}
 
 			// Обрабатываем текущее состояние

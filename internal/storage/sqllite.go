@@ -13,6 +13,7 @@ import (
 )
 
 type Storage interface {
+	GetMainPriceList() ([]models.MainPriceList, error)
 	FindCar(car string) ([]models.PriceList, error)
 	AddCar(car string, contractor string) error
 	getContractorID(contractor string) (int, error)
@@ -31,6 +32,31 @@ type Storage interface {
 
 type storage struct {
 	db *sql.DB
+}
+
+func (s *storage) GetMainPriceList() ([]models.MainPriceList, error) {
+	rows, err := s.db.Query("SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, is_washing_required FROM main_price_list")
+	if err != nil {
+		return nil, fmt.Errorf("ошибка выполнения запроса: %w", err)
+	}
+	defer rows.Close()
+
+	var mainPriceLists []models.MainPriceList
+	for rows.Next() {
+		var mainPriceList models.MainPriceList
+		err := rows.Scan(&mainPriceList.ID, &mainPriceList.Name, &mainPriceList.DriverPrice, &mainPriceList.DispatcherPrice, &mainPriceList.PricePerCube, &mainPriceList.Description, &mainPriceList.IsWashingRequired)
+		if err != nil {
+			return nil, fmt.Errorf("ошибка считывания строки: %w", err)
+		}
+		mainPriceLists = append(mainPriceLists, mainPriceList)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("ошибка обработки результата: %w", err)
+	}
+
+	log.Printf("Получено %d строк из main_price_list", len(mainPriceLists))
+	return mainPriceLists, nil
 }
 
 func (s *storage) CreateContractor(contractor models.Contractor) error {
@@ -69,12 +95,12 @@ func (s *storage) getContractorID(contractor string) (int, error) {
 }
 
 // NewStorage создает новое подключение к SQLite и создает файл базы данных, если он не существует
-func NewStorage(dbPath string) (Storage, error) {
+func NewStorage(dbPath string) (Storage, *sql.DB, error) {
 	// Создаём директорию, если её нет
 	dir := filepath.Dir(dbPath)
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		if err := os.MkdirAll(dir, os.ModePerm); err != nil {
-			return nil, fmt.Errorf("не удалось создать директорию %s: %v", dir, err)
+			return nil, nil, fmt.Errorf("не удалось создать директорию %s: %v", dir, err)
 		}
 	}
 
@@ -83,7 +109,7 @@ func NewStorage(dbPath string) (Storage, error) {
 		// Если файл не существует, создаем его
 		file, err := os.Create(dbPath)
 		if err != nil {
-			return nil, fmt.Errorf("не удалось создать файл базы данных %s: %v", dbPath, err)
+			return nil, nil, fmt.Errorf("не удалось создать файл базы данных %s: %v", dbPath, err)
 		}
 		file.Close()
 	}
@@ -91,16 +117,16 @@ func NewStorage(dbPath string) (Storage, error) {
 	// Подключаемся к базе данных
 	db, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
-		return nil, fmt.Errorf("не удалось подключиться к базе данных: %v", err)
+		return nil, nil, fmt.Errorf("не удалось подключиться к базе данных: %v", err)
 	}
 
 	// Инициализируем схему базы данных
 	err = (&storage{db: db}).InitSchema()
 	if err != nil {
-		return nil, fmt.Errorf("ошибка инициализации схемы базы данных: %v", err)
+		return nil, nil, fmt.Errorf("ошибка инициализации схемы базы данных: %v", err)
 	}
 
-	return &storage{db: db}, nil
+	return &storage{db: db}, db, nil
 }
 
 func (s *storage) AddCar(car string, contractorID string) error {
@@ -182,9 +208,24 @@ CREATE TABLE IF NOT EXISTS price_lists (
 	contractor_id INTEGER,
 	FOREIGN KEY (contractor_id) REFERENCES contractors (id)
 );
+
+CREATE TABLE IF NOT EXISTS main_price_list (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL UNIQUE,
+	driver_price REAL NOT NULL,
+	dispatcher_price REAL NOT NULL,
+	price_per_cube REAL NOT NULL,
+	description TEXT,
+	is_washing_required TEXT
+);
 	`
+
 	_, err := s.db.Exec(schema)
-	return err
+	if err != nil {
+		return fmt.Errorf("ошибка инициализации схемы базы данных: %w", err)
+	}
+
+	return nil
 }
 
 // PriceLists

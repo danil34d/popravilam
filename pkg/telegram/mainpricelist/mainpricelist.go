@@ -1,7 +1,8 @@
 package mainpricelist
 
 import (
-	"cmd/main.go/pkg/state"
+	"cmd/main.go/models"
+	"cmd/main.go/pkg/telegram/state"
 	"fmt"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api"
 	"io"
@@ -10,16 +11,16 @@ import (
 	"path/filepath"
 )
 
-type EditPriceList struct {
+type MainPriceList struct {
 	Step int
 }
 
-func (e *EditPriceList) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Выберите, как вы хотите изменить прайс-лист:\n1. В Telegram\n2. В Excel")
+func (e *MainPriceList) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
+	msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Выберите действие:\n1.Вывести основной прайслист в Telegram\n2.Посмотреть или изменить в Excel(вместе с другими таблицами)")
 	user.Bot.Send(msg)
 }
 
-func (e *EditPriceList) Handle(update tgbotapi.Update, user *state.UserContext) State {
+func (e *MainPriceList) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
 	switch e.Step {
 	case 0:
 		// Обрабатываем выбор пользователя
@@ -32,13 +33,23 @@ func (e *EditPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 		switch update.Message.Text {
 		case "1":
 			// Переход к редактированию прайс-листа в Telegram
-			user.SetState(&EditPriceListInTelegram{})
+			list, err := user.Storage.GetMainPriceList()
+			if err != nil {
+				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "основной прайс лист пуст или сломан")
+				user.Bot.Send(msg)
+				user.SetState(user.Main)
+				user.GetState().ShowMenu(update, user)
+			}
+			message := models.MainPriceListToMessage(list)
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, message)
+			user.Bot.Send(msg)
+			user.SetState(user.Main)
 			user.GetState().ShowMenu(update, user)
 			return user.GetState()
 
 		case "2":
 			// Отправляем файл Excel пользователю
-			filePath, err := excel.GetDatabase()
+			filePath, err := user.Ex.GetDatabase()
 			if err != nil {
 				msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Ошибка при создании файла: %v", err))
 				user.Bot.Send(msg)
@@ -76,7 +87,7 @@ func (e *EditPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 		}
 
 		// Передаём файл в функцию для обработки
-		err = excel.ParseIntoDatabase(filePath)
+		err = user.Ex.ParseIntoDatabase(filePath)
 		if err != nil {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка обработки файла: "+err.Error())
 			user.Bot.Send(msg)
