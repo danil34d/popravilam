@@ -12,14 +12,14 @@ import (
 )
 
 type MainPriceList struct {
-	Step int
+	Step   int
+	chatID int64
 }
 
 func (e *MainPriceList) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
 	msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Выберите действие:\n1.Вывести основной прайслист в Telegram\n2.Посмотреть или изменить в Excel(вместе с другими таблицами)")
 	user.Bot.Send(msg)
 }
-
 func (e *MainPriceList) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
 	switch e.Step {
 	case 0:
@@ -35,17 +35,18 @@ func (e *MainPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 			// Переход к редактированию прайс-листа в Telegram
 			list, err := user.Storage.GetMainPriceList()
 			if err != nil {
-				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "основной прайс лист пуст или сломан")
+				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Основной прайс-лист пуст или сломан.")
 				user.Bot.Send(msg)
 				user.SetState(user.Main)
 				user.GetState().ShowMenu(update, user)
+				return user.Main
 			}
 			message := models.MainPriceListToMessage(list)
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, message)
 			user.Bot.Send(msg)
 			user.SetState(user.Main)
 			user.GetState().ShowMenu(update, user)
-			return user.GetState()
+			return user.Main
 
 		case "2":
 			// Отправляем файл Excel пользователю
@@ -57,8 +58,18 @@ func (e *MainPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 			}
 
 			file := tgbotapi.NewDocumentUpload(update.Message.Chat.ID, filePath)
-			file.Caption = "Вот текущий прайс-лист. Внесите изменения и отправьте файл обратно."
+			file.Caption = "Вот текущий прайс-лист. Внесите изменения и отправьте файл обратно. Если передумали, нажмите 'В главное меню'."
 			user.Bot.Send(file)
+
+			// Отображаем кнопку возврата
+			menuButton := tgbotapi.NewReplyKeyboard(
+				tgbotapi.NewKeyboardButtonRow(
+					tgbotapi.NewKeyboardButton("В главное меню"),
+				),
+			)
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Вы можете вернуться в главное меню, нажав кнопку ниже.")
+			msg.ReplyMarkup = menuButton
+			user.Bot.Send(msg)
 
 			// Устанавливаем следующий шаг
 			e.Step = 1
@@ -70,35 +81,47 @@ func (e *MainPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 			return e
 		}
 
-	case 1: // Ожидание файла
-		if update.Message.Document == nil {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Пожалуйста, отправьте файл в формате .xlsx")
+	case 1: // Ожидание файла или возврата в главное меню
+		if update.Message != nil {
+			if update.Message.Text == "В главное меню" {
+				// Возвращаем пользователя в главное меню
+				user.SetState(user.Main)
+				user.GetState().ShowMenu(update, user)
+				return user.Main
+			}
+			if update.Message.Document == nil {
+				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Пожалуйста, отправьте файл в формате .xlsx или нажмите 'В главное меню'.")
+				user.Bot.Send(msg)
+				return e
+			}
+
+			// Получаем ID файла и загружаем его
+			fileID := update.Message.Document.FileID
+			filePath, err := DownloadFile(user.Bot, fileID)
+			if err != nil {
+				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка загрузки файла: "+err.Error())
+				user.Bot.Send(msg)
+				return e
+			}
+
+			// Передаём файл в функцию для обработки
+			err = user.Ex.ParseIntoDatabase(filePath)
+			if err != nil {
+				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка обработки файла: "+err.Error())
+				user.Bot.Send(msg)
+				return e
+			}
+
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "База данных успешно обновлена!")
 			user.Bot.Send(msg)
-			return e
+			user.SetState(user.Main)
+			user.GetState().ShowMenu(update, user)
+			return user.Main
 		}
 
-		// Получаем ID файла и загружаем его
-		fileID := update.Message.Document.FileID
-		filePath, err := DownloadFile(user.Bot, fileID)
-		if err != nil {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка загрузки файла: "+err.Error())
-			user.Bot.Send(msg)
-			return e
-		}
-
-		// Передаём файл в функцию для обработки
-		err = user.Ex.ParseIntoDatabase(filePath)
-		if err != nil {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка обработки файла: "+err.Error())
-			user.Bot.Send(msg)
-			return e
-		}
-
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "База данных успешно обновлена!")
+		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Пожалуйста, отправьте файл в формате .xlsx или нажмите 'В главное меню'.")
 		user.Bot.Send(msg)
-		user.SetState(user.Main)
-		user.GetState().ShowMenu(update, user)
-		return user.Main
+		return e
 	}
 
 	return e

@@ -3,6 +3,7 @@ package pricelist
 import (
 	"cmd/main.go/models"
 	"cmd/main.go/pkg/telegram/state"
+	"log"
 	"strings"
 
 	"fmt"
@@ -16,24 +17,42 @@ type PriceListMenu struct {
 }
 
 func (s *PriceListMenu) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
-	// Создаем клавиатуру с кнопками для выбора действия в меню прайслистов
-	buttons := []tgbotapi.InlineKeyboardButton{
-		tgbotapi.NewInlineKeyboardButtonData("Создать прайслист", "create_price_list"),
-		tgbotapi.NewInlineKeyboardButtonData("Редактировать прайслист", "edit_price_list"),
-		tgbotapi.NewInlineKeyboardButtonData("Показать прайслист", "show_price_list"),
+	var chatID int64
+	if update.Message != nil {
+		chatID = update.Message.Chat.ID
+	} else if update.CallbackQuery != nil {
+		chatID = update.CallbackQuery.Message.Chat.ID
+	} else {
+		log.Println("Ошибка: ни Message, ни CallbackQuery в обновлении")
+		return
 	}
 
-	// Создаем сообщение для пользователя
-	msg := tgbotapi.NewMessage(s.ChatID, "Выберите действие с прайслистом:")
+	// Формируем текстовое сообщение с описанием меню
+	menuText := `Меню прайслистов:
+1️⃣ Создать прайслист
+2️⃣ Редактировать прайслист
+3️⃣ Показать прайслист
+4️⃣ Вернуться в главное меню`
 
-	// Создаем клавиатуру с кнопками
-	keyboard := tgbotapi.NewInlineKeyboardMarkup(buttons)
+	// Отправляем текстовое сообщение с описанием
+	textMsg := tgbotapi.NewMessage(chatID, menuText)
+	user.Bot.Send(textMsg)
 
-	// Передаем MessageConfig с клавиатурой
-	msg.ReplyMarkup = keyboard
+	// Формируем кнопки с номерами
+	buttons := [][]tgbotapi.InlineKeyboardButton{
+		{tgbotapi.NewInlineKeyboardButtonData("1️⃣", "create_price_list")},
+		{tgbotapi.NewInlineKeyboardButtonData("2️⃣", "edit_price_list")},
+		{tgbotapi.NewInlineKeyboardButtonData("3️⃣", "show_price_list")},
+		{tgbotapi.NewInlineKeyboardButtonData("4️⃣ Вернуться в главное меню", "main_menu")},
+	}
 
-	// Отправляем сообщение с клавиатурой
-	user.Bot.Send(msg)
+	// Создаем клавиатуру
+	keyboard := tgbotapi.NewInlineKeyboardMarkup(buttons...)
+
+	// Отправляем сообщение с кнопками
+	buttonMsg := tgbotapi.NewMessage(chatID, "Выберите действие:")
+	buttonMsg.ReplyMarkup = keyboard
+	user.Bot.Send(buttonMsg)
 }
 
 func (s *PriceListMenu) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
@@ -66,11 +85,14 @@ func (s *PriceListMenu) Handle(update tgbotapi.Update, user *state.UserContext) 
 			user.SetState(&ShowPriceList{Step: 1})
 			return user.GetState()
 
+		case "main_menu":
+			user.SetState(user.Main)
+			user.Main.ShowMenu(update, user) // Отображаем главное меню
+			return user.Main
 		default:
 			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неизвестная команда.")
 			user.Bot.Send(msg)
-			user.SetState(user.Main)
-			user.Main.ShowMenu(update, user) // Отображаем главное меню
+			user.GetState().ShowMenu(update, user)
 			return user.Main
 		}
 	}
@@ -85,7 +107,9 @@ type CreatePriceList struct {
 }
 
 func (c *CreatePriceList) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
-
+	msg := tgbotapi.NewMessage(c.ChatID, "Введите название прайслиста.")
+	user.Bot.Send(msg)
+	c.Step = 2
 }
 
 func (c *CreatePriceList) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
@@ -124,32 +148,19 @@ func (c *CreatePriceList) Handle(update tgbotapi.Update, user *state.UserContext
 			return c
 		}
 		c.PriceList.DispatcherPrice = dispatcherPrice
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите цену за куб.")
-		user.Bot.Send(msg)
-		c.Step++
-		return c
-
-	case 5:
-		pricePerCube, err := parseFloat(update.Message.Text)
-		if err != nil {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Неверный формат цены. Попробуйте снова.")
-			user.Bot.Send(msg)
-			return c
-		}
-		c.PriceList.PricePerCube = pricePerCube
 		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите описание прайслиста.")
 		user.Bot.Send(msg)
 		c.Step++
 		return c
 
-	case 6:
+	case 5:
 		c.PriceList.Description = update.Message.Text
 		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента.")
 		user.Bot.Send(msg)
 		c.Step++
 		return c
 
-	case 7:
+	case 6:
 		contractorID, err := parseInt(update.Message.Text)
 		if err != nil {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Неверный формат ID контрагента. Попробуйте снова.")
@@ -252,32 +263,7 @@ func (e *EditPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 		}
 
 	case 4:
-		// Шаг 4: Запросить новую цену для диспетчера
-		if update.Message != nil {
-			var dispatcherPrice float64
-			_, err := fmt.Sscanf(update.Message.Text, "%f", &dispatcherPrice)
-			if err == nil {
-				e.TempData.DispatcherPrice = dispatcherPrice
-			}
-			e.Step = 5
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите новую цену за куб (текущее значение: "+fmt.Sprintf("%.2f", e.TempData.PricePerCube)+").")
-			user.Bot.Send(msg)
-		}
 
-	case 5:
-		// Шаг 5: Запросить новую цену за куб
-		if update.Message != nil {
-			var pricePerCube float64
-			_, err := fmt.Sscanf(update.Message.Text, "%f", &pricePerCube)
-			if err == nil {
-				e.TempData.PricePerCube = pricePerCube
-			}
-			e.Step = 6
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите новое описание (текущее значение: \""+e.TempData.Description+"\").")
-			user.Bot.Send(msg)
-		}
-
-	case 6:
 		// Шаг 6: Запросить новое описание
 		if update.Message != nil {
 			if update.Message.Text != "" {
@@ -323,6 +309,11 @@ func (s *ShowPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 			return s
 		}
 	case 1:
+		if update.Message == nil {
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Некорректный ввод. Убедитесь, что вы ввели целое число.")
+			user.Bot.Send(msg)
+			return nil
+		}
 		contractorID, err := parseIDFromMessage(update.Message.Text)
 		if err != nil {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Некорректный ввод. Убедитесь, что вы ввели целое число.")

@@ -58,6 +58,7 @@ func (m *MainMenu) Handle(update tgbotapi.Update, user *state.UserContext) state
 			user.Bot.Send(msg)
 			user.SetState(&carmenu.WaitingForCarNumber{Step: ""})
 			return nil
+
 		case "/show_main_price_list":
 			log.Println("Кнопка 'Показать прайслист' нажата")
 			user.SetState(&mainpricelist.MainPriceList{})
@@ -69,6 +70,7 @@ func (m *MainMenu) Handle(update tgbotapi.Update, user *state.UserContext) state
 			user.SetState(&pricelist.PriceListMenu{ChatID: update.CallbackQuery.Message.Chat.ID}) // Переход в состояние для прайслистов
 			user.GetState().ShowMenu(update, user)
 			return user.Main // Не вызываем ShowMenu здесь
+
 		case "/contractors":
 			user.SetState(&contractors.ContractorsMenu{Step: 1})
 			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите ID контрагента:")
@@ -95,19 +97,30 @@ func (m *MainMenu) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
 		return
 	}
 
-	// Формируем кнопки главного меню
-	buttons := []tgbotapi.InlineKeyboardButton{
-		tgbotapi.NewInlineKeyboardButtonData("Добавить машину", "/find_car"),
-		tgbotapi.NewInlineKeyboardButtonData("Показать прайслист", "/show_main_price_list"),
-		tgbotapi.NewInlineKeyboardButtonData("Меню прайслистов", "/pricelists"),
-		tgbotapi.NewInlineKeyboardButtonData("Меню контрагентов", "/contractors"),
+	// Формируем текстовое сообщение с описанием меню
+	menuText := `Главное меню:
+1️⃣ Добавить машину
+2️⃣ Показать прайслист
+3️⃣ Меню прайслистов
+4️⃣ Меню контрагентов`
+
+	// Отправляем текстовое сообщение с описанием
+	textMsg := tgbotapi.NewMessage(chatID, menuText)
+	user.Bot.Send(textMsg)
+
+	// Формируем кнопки с номерами
+	buttons := [][]tgbotapi.InlineKeyboardButton{
+		{tgbotapi.NewInlineKeyboardButtonData("1️⃣", "/find_car")},
+		{tgbotapi.NewInlineKeyboardButtonData("2️⃣", "/show_main_price_list")},
+		{tgbotapi.NewInlineKeyboardButtonData("3️⃣", "/pricelists")},
+		{tgbotapi.NewInlineKeyboardButtonData("4️⃣", "/contractors")},
 	}
 
 	// Создаем клавиатуру
-	keyboard := tgbotapi.NewInlineKeyboardMarkup(buttons)
+	keyboard := tgbotapi.NewInlineKeyboardMarkup(buttons...)
 
-	// Отправляем сообщение с кнопками в чат
-	msg := tgbotapi.NewMessage(chatID, "Главное меню:")
-	msg.ReplyMarkup = keyboard
-	user.Bot.Send(msg)
+	// Отправляем сообщение с кнопками
+	buttonMsg := tgbotapi.NewMessage(chatID, "Выберите действие:")
+	buttonMsg.ReplyMarkup = keyboard
+	user.Bot.Send(buttonMsg)
 }

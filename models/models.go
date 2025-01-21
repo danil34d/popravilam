@@ -6,13 +6,14 @@ import (
 )
 
 type PriceList struct {
-	ID              int64   `json:"id"`               // Уникальный идентификатор
-	Name            string  `json:"name"`             // Наименование товара
-	DriverPrice     float64 `json:"driver_price"`     // Цена для водителя
-	DispatcherPrice float64 `json:"dispatcher_price"` // Цена для диспетчера
-	PricePerCube    float64 `json:"price_per_cube"`   // Цена за куб (рассчитывается автоматически)
-	Description     string  `json:"description"`      // Описание работы с товаром
-	ContractorID    int64   `json:"contractor_id"`    // ID контрагента, если привязан
+	ID                     int64   `json:"id"`               // Уникальный идентификатор
+	Name                   string  `json:"name"`             // Наименование товара
+	DriverPrice            float64 `json:"driver_price"`     // Цена для водителя
+	DispatcherPrice        float64 `json:"dispatcher_price"` // Цена для диспетчера
+	DriverPricePerCube     int
+	DispatcherPricePerCube int
+	Description            string `json:"description"`   // Описание работы с товаром
+	ContractorID           int64  `json:"contractor_id"` // ID контрагента, если привязан
 }
 
 type Contractor struct {
@@ -28,15 +29,17 @@ type Machine struct {
 
 func PriecListToMessage(priceLists []PriceList) string {
 	if len(priceLists) == 0 {
-		return "Список прайс-листов этого контрагента пуст."
+		return "📭 Список прайс-листов этого контрагента пуст."
 	}
 
 	var sb strings.Builder
-	sb.WriteString("📋 *Список прайс-листов:*\n\n")
+	sb.WriteString("📋 *Список прайс-листов:*\n")
 	for _, item := range priceLists {
+		driverCube := item.DriverPrice / 30
+		dispatcherCube := item.DispatcherPrice / 30
 		sb.WriteString(fmt.Sprintf(
-			"🆔 *ID*: %d\n📦 *Наименование*: %s\n💰 *Цена для водителя*: %.2f\n📈 *Цена для диспетчера*: %.2f\n📐 *Цена за куб*: %.2f\n📜 *Описание*: %s\n🛠️ *Контрагент ID*: %d\n\n",
-			item.ID, item.Name, item.DriverPrice, item.DispatcherPrice, item.PricePerCube, item.Description, item.ContractorID,
+			"🆔 *ID*: %d\n📦 *Наименование*: %s\n👷‍♂️ *Цена для водителя*: %.0fРублей\n🧑‍💼 *Цена для диспетчера*: %.0fРублей\n📐 *Цена за куб для водителя*: %.0fРублей\n📐 *Цена за куб для диспетчера*: %.0fРублей\n📜 *Описание*: %s\n🏢 *Контрагент ID*: %d\n\n",
+			item.ID, item.Name, item.DriverPrice, item.DispatcherPrice, driverCube, dispatcherCube, item.Description, item.ContractorID,
 		))
 	}
 
@@ -48,7 +51,6 @@ type MainPriceList struct {
 	Name              string   `json:"name"`
 	DriverPrice       float64  `json:"driver_price"`
 	DispatcherPrice   float64  `json:"dispatcher_price"`
-	PricePerCube      float64  `json:"price_per_cube"`
 	Description       *string  `json:"description"` // Используем указатель для nullable поля
 	IsWashingRequired *string  `json:"is_washing_required"`
 	MachineNumbers    []string `json:"machine_numbers"`
@@ -58,35 +60,34 @@ type MainPriceList struct {
 // MainPriceListToMessage формирует сообщение на основе списка MainPriceList
 func MainPriceListToMessage(mainPriceLists []MainPriceList) string {
 	if len(mainPriceLists) == 0 {
-		return "Список главных прайс-листов пуст."
+		return "📭 Список главных прайс-листов пуст."
 	}
 
 	var sb strings.Builder
-	sb.WriteString("📋 *Список главных прайс-листов:*\n\n")
+	sb.WriteString("📋 *Список главных прайс-листов:\n")
 	for _, item := range mainPriceLists {
-		machineNumbers := "Нет машин"
+		driverCube := item.DriverPrice / 30
+		dispatcherCube := item.DispatcherPrice / 30
+
+		machineNumbers := "🚫 Нет машин"
 		if len(item.MachineNumbers) > 0 {
 			machineNumbers = strings.Join(item.MachineNumbers, ", ")
 		}
 
-		washingRequired := "Не указано"
+		washingRequired := "❓ Не указано"
 		if item.IsWashingRequired != nil && *item.IsWashingRequired != "" {
 			washingRequired = *item.IsWashingRequired
 		}
 
-		description := "Нет описания"
+		description := "📄 Нет описания"
 		if item.Description != nil {
 			description = *item.Description
 		}
 
-		contractorName := "Не указан"
-		if item.ContractorName != nil {
-			contractorName = *item.ContractorName
-		}
-
+		// Убираем контрагента из вывода
 		sb.WriteString(fmt.Sprintf(
-			"🆔 *ID*: %d\n📦 *Наименование*: %s\n💰 *Цена для водителя*: %.2f\n📈 *Цена для диспетчера*: %.2f\n📐 *Цена за куб*: %.2f\n📜 *Описание*: %s\n🧼 *Требуется мойка*: %s\n🏢 *Контрагент*: %s\n🚚 *Машины*: %s\n\n",
-			item.ID, item.Name, item.DriverPrice, item.DispatcherPrice, item.PricePerCube, description, washingRequired, contractorName, machineNumbers,
+			"🆔 *ID*: %d\n📦 *Наименование*: %s\n👷‍♂️ *Цена для водителя*: %.0fРублей\n🧑‍💼 *Цена для диспетчера*: %.0fРублей\n📐 *Цена за куб для водителя*: %.0fРублей\n📐 *Цена за куб для диспетчера*: %.0fРублей\n📄 *Описание*: %s\n🧼 *Требуется мойка*: %s\n🚚 *Машины*: %s\n\n",
+			item.ID, item.Name, item.DriverPrice, item.DispatcherPrice, driverCube, dispatcherCube, description, washingRequired, machineNumbers,
 		))
 	}
 

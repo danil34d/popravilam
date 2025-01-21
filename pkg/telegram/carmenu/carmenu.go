@@ -38,10 +38,11 @@ func (s *WaitingForCarNumber) Handle(update tgbotapi.Update, user *state.UserCon
 		priceLists, err := user.Storage.FindCar(carNumber)
 		if err != nil {
 			if err.Error() == "Car not found" {
-				msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Машина '%s' не найдена. Хотите добавить её? (Да/Нет)", carNumber))
+				msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Машина '%s' не найдена. Хотите добавить её? (Да/да/нет/Нет)", carNumber))
 				user.Bot.Send(msg)
 				s.Step = "waiting_for_confirmation"
 			} else {
+				fmt.Println("%v", err)
 				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка при поиске машины.")
 				user.Bot.Send(msg)
 				user.SetState(user.Main)
@@ -51,30 +52,31 @@ func (s *WaitingForCarNumber) Handle(update tgbotapi.Update, user *state.UserCon
 			return nil
 		}
 
-		// Формируем сообщение с прайслистами
+		// Формируем сообщение с прайслистами, выводим все поля
 		message := models.PriecListToMessage(priceLists)
+		// Отправляем сообщение пользователю
 		msg := tgbotapi.NewMessage(update.Message.Chat.ID, message)
 		user.Bot.Send(msg)
 		user.SetState(user.Main)
 		user.GetState().ShowMenu(update, user) // Отображаем главное меню с клавиатурой
-
 		return nil
 
 	case "waiting_for_confirmation":
-		confirmation := update.Message.Text
-		if confirmation == "Да" || confirmation == "да" {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента, к которому привязать машину")
-			user.Bot.Send(msg)
-			s.Step = "waiting_for_contractor"
-		} else {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Операция отменена.")
-			user.Bot.Send(msg)
-			user.SetState(user.Main)
-			user.GetState().ShowMenu(update, user) // Отображаем главное меню с клавиатурой
+		if update.Message != nil {
+			confirmation := update.Message.Text
+			if confirmation == "Да" || confirmation == "да" {
+				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента, к которому привязать машину")
+				user.Bot.Send(msg)
+				s.Step = "waiting_for_contractor"
+			} else {
+				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Операция отменена.")
+				user.Bot.Send(msg)
+				user.SetState(user.Main)
+				user.GetState().ShowMenu(update, user) // Отображаем главное меню с клавиатурой
 
+			}
+			return nil
 		}
-		return nil
-
 	case "waiting_for_contractor":
 		contractorID, err := strconv.Atoi(update.Message.Text)
 		if err != nil || contractorID <= 0 {

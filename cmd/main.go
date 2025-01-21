@@ -12,7 +12,7 @@ import (
 
 func main() {
 	// Получаем токен бота
-	botToken := "7864000041:AAGx_7WL1lSGOi-0WxRK_aKd39khkjA-XXE"
+	botToken := "5545460589:AAHJ6fYujyo7Q-ahbSeRrAHUxQDohUBxdXQ"
 
 	// Инициализация бота
 	bot, err := tgbotapi.NewBotAPI(botToken)

@@ -35,7 +35,7 @@ type storage struct {
 }
 
 func (s *storage) GetMainPriceList() ([]models.MainPriceList, error) {
-	rows, err := s.db.Query("SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, is_washing_required FROM main_price_list")
+	rows, err := s.db.Query("SELECT id, name, driver_price, dispatcher_price, description, is_washing_required FROM main_price_list")
 	if err != nil {
 		return nil, fmt.Errorf("ошибка выполнения запроса: %w", err)
 	}
@@ -44,7 +44,7 @@ func (s *storage) GetMainPriceList() ([]models.MainPriceList, error) {
 	var mainPriceLists []models.MainPriceList
 	for rows.Next() {
 		var mainPriceList models.MainPriceList
-		err := rows.Scan(&mainPriceList.ID, &mainPriceList.Name, &mainPriceList.DriverPrice, &mainPriceList.DispatcherPrice, &mainPriceList.PricePerCube, &mainPriceList.Description, &mainPriceList.IsWashingRequired)
+		err := rows.Scan(&mainPriceList.ID, &mainPriceList.Name, &mainPriceList.DriverPrice, &mainPriceList.DispatcherPrice, &mainPriceList.Description, &mainPriceList.IsWashingRequired)
 		if err != nil {
 			return nil, fmt.Errorf("ошибка считывания строки: %w", err)
 		}
@@ -66,7 +66,7 @@ func (s *storage) CreateContractor(contractor models.Contractor) error {
 
 func (s *storage) FindPriceListByID(priceListID int) (models.PriceList, error) {
 	var priceList models.PriceList
-	err := s.db.QueryRow("SELECT * FROM price_lists WHERE id =?", priceListID).Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID)
+	err := s.db.QueryRow("SELECT * FROM price_lists WHERE id =?", priceListID).Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.Description, &priceList.ContractorID)
 	if err == sql.ErrNoRows {
 		return priceList, fmt.Errorf("price list with id %d not found", priceListID)
 	} else if err != nil {
@@ -157,7 +157,7 @@ WHERE LOWER(m.number) = ?
 
 	// Теперь ищем все прайслисты для этого контрагента
 	priceListQuery := `
-SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, contractor_id
+SELECT id, name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, contractor_id
 FROM price_lists
 WHERE contractor_id = ?
 	`
@@ -170,7 +170,7 @@ WHERE contractor_id = ?
 	var priceLists []models.PriceList
 	for rows.Next() {
 		priceList := models.PriceList{}
-		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.DriverPricePerCube, &priceList.DispatcherPricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
 			return nil, err
 		}
 		priceLists = append(priceLists, priceList)
@@ -186,11 +186,13 @@ WHERE contractor_id = ?
 // InitSchema инициализирует схему базы данных
 func (s *storage) InitSchema() error {
 	schema := `
+-- Создание таблицы contractors
 CREATE TABLE IF NOT EXISTS contractors (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL UNIQUE
 );
 
+-- Создание таблицы machines
 CREATE TABLE IF NOT EXISTS machines (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	number TEXT NOT NULL UNIQUE,
@@ -198,26 +200,42 @@ CREATE TABLE IF NOT EXISTS machines (
 	FOREIGN KEY (contractor_id) REFERENCES contractors (id)
 );
 
+-- Создание таблицы price_lists с добавленными колонками для цен за куб
 CREATE TABLE IF NOT EXISTS price_lists (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL,
 	driver_price REAL NOT NULL,
 	dispatcher_price REAL NOT NULL,
-	price_per_cube REAL NOT NULL,
+	driver_price_per_cube REAL,  -- Новая колонка для цены за куб водителя
+	dispatcher_price_per_cube REAL,  -- Новая колонка для цены за куб диспетчера
 	description TEXT,
 	contractor_id INTEGER,
 	FOREIGN KEY (contractor_id) REFERENCES contractors (id)
 );
 
+-- Создание таблицы main_price_list с добавленными колонками для цен за куб
 CREATE TABLE IF NOT EXISTS main_price_list (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL UNIQUE,
 	driver_price REAL NOT NULL,
 	dispatcher_price REAL NOT NULL,
-	price_per_cube REAL NOT NULL,
+	driver_price_per_cube REAL,  -- Новая колонка для цены за куб водителя
+	dispatcher_price_per_cube REAL,  -- Новая колонка для цены за куб диспетчера
 	description TEXT,
 	is_washing_required TEXT
 );
+
+-- Создание таблицы changes_log
+CREATE TABLE IF NOT EXISTS changes_log (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	table_name TEXT NOT NULL,
+	record_id INTEGER NOT NULL,
+	field_name TEXT NOT NULL,
+	old_value TEXT,
+	new_value TEXT,
+	updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 	`
 
 	_, err := s.db.Exec(schema)
@@ -230,26 +248,26 @@ CREATE TABLE IF NOT EXISTS main_price_list (
 
 // PriceLists
 func (s *storage) CreatePriceList(priceList *models.PriceList) error {
-	_, err := s.db.Exec(`INSERT INTO price_lists (name, driver_price, dispatcher_price, price_per_cube, description, contractor_id) VALUES (?, ?, ?, ?, ?, ?)`,
-		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.PricePerCube, priceList.Description, priceList.ContractorID)
+	_, err := s.db.Exec(`INSERT INTO price_lists (name, driver_price, dispatcher_price, description, contractor_id) VALUES (?, ?, ?, ?, ?)`,
+		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.Description, priceList.ContractorID)
 	return err
 }
 
 func (s *storage) UpdatePriceList(priceList *models.PriceList) error {
-	_, err := s.db.Exec(`UPDATE price_lists SET name = ?, driver_price = ?, dispatcher_price = ?, price_per_cube = ?, description = ?, contractor_id = ? WHERE id = ?`,
-		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.PricePerCube, priceList.Description, priceList.ContractorID, priceList.ID)
+	_, err := s.db.Exec(`UPDATE price_lists SET name = ?, driver_price = ?, dispatcher_price = ?, description = ?, contractor_id = ? WHERE id = ?`,
+		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.Description, priceList.ContractorID, priceList.ID)
 	return err
 }
 
 func (s *storage) FindPriceListByName(name string) (*models.PriceList, error) {
 	query := `
-SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, contractor_id
+SELECT id, name, driver_price, dispatcher_price,description, contractor_id
 FROM price_lists
 WHERE name = ?
 	`
 	priceList := &models.PriceList{}
 	row := s.db.QueryRow(query, name)
-	if err := row.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+	if err := row.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.Description, &priceList.ContractorID); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -261,7 +279,7 @@ WHERE name = ?
 // FindPriceListsByContractorID — метод для поиска прайс-листов по ID контрагента
 func (s *storage) FindPriceListsByContractorID(contractorID int) ([]models.PriceList, error) {
 	query := `
-		SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, contractor_id
+		SELECT id, name, driver_price, dispatcher_price, description, contractor_id
 		FROM price_lists
 		WHERE contractor_id = ?`
 
@@ -274,7 +292,7 @@ func (s *storage) FindPriceListsByContractorID(contractorID int) ([]models.Price
 	var priceLists []models.PriceList
 	for rows.Next() {
 		var priceList models.PriceList
-		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.Description, &priceList.ContractorID); err != nil {
 			return nil, err
 		}
 		priceLists = append(priceLists, priceList)
@@ -326,7 +344,7 @@ func (s *storage) UpdateContractor(contractor *models.Contractor) error {
 
 func (s *storage) FindPriceListForContractor(contractorID int64) ([]*models.PriceList, error) {
 	query := `
-SELECT id, name, driver_price, dispatcher_price, price_per_cube, description, contractor_id
+SELECT id, name, driver_price, dispatcher_price, description, contractor_id
 FROM price_lists
 WHERE contractor_id = ?
 	`
@@ -339,7 +357,7 @@ WHERE contractor_id = ?
 	var priceLists []*models.PriceList
 	for rows.Next() {
 		priceList := &models.PriceList{}
-		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.PricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.Description, &priceList.ContractorID); err != nil {
 			return nil, err
 		}
 		priceLists = append(priceLists, priceList)
