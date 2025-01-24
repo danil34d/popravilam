@@ -40,10 +40,7 @@ func (m *MainMenu) Handle(update tgbotapi.Update, user *state.UserContext) state
 			user.SetState(&pricelist.PriceListMenu{}) // Переход в состояние для прайслистов
 			return user.Main                          // Не вызываем ShowMenu здесь
 		case "/contractors":
-			user.SetState(&contractors.ContractorsMenu{})
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента:")
-			user.Bot.Send(msg)
-			user.GetState().ShowMenu(update, user)
+			user.SetState(&contractors.ContractorsMenu{Step: 0})
 			return user.Main
 		default:
 			return m
@@ -73,9 +70,7 @@ func (m *MainMenu) Handle(update tgbotapi.Update, user *state.UserContext) state
 
 		case "/contractors":
 			user.SetState(&contractors.ContractorsMenu{Step: 1})
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите ID контрагента:")
-			user.Bot.Send(msg)
-
+			user.GetState().ShowMenu(update, user)
 			return user.Main
 		default:
 			return m

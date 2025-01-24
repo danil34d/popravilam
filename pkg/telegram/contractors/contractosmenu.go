@@ -5,10 +5,9 @@ import (
 	pricelist "cmd/main.go/pkg/telegram/pricelists"
 	"cmd/main.go/pkg/telegram/state"
 	"fmt"
+	"github.com/go-telegram-bot-api/telegram-bot-api"
 	"strconv"
 	"strings"
-
-	"github.com/go-telegram-bot-api/telegram-bot-api"
 )
 
 type ContractorsMenu struct {
@@ -17,32 +16,81 @@ type ContractorsMenu struct {
 }
 
 func (s *ContractorsMenu) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
+	var chatID int64
+	if update.Message != nil {
+		chatID = update.Message.Chat.ID
+	} else if update.CallbackQuery != nil {
+		chatID = update.CallbackQuery.Message.Chat.ID
+	} else {
+		fmt.Println("Ошибка: ни Message, ни CallbackQuery в обновлении")
+		return
+	}
+
+	// Создаем кнопки с callback_data
+	addButton := tgbotapi.NewInlineKeyboardButtonData("Добавить контрагента", "add_contractor")
+	editButton := tgbotapi.NewInlineKeyboardButtonData("Редактировать контрагента", "edit_contractor")
+	mainMenuButton := tgbotapi.NewInlineKeyboardButtonData("Главное меню", "main_menu")
+
+	// Создаем клавиатуру
+	keyboard := tgbotapi.NewInlineKeyboardMarkup(
+		tgbotapi.NewInlineKeyboardRow(addButton),
+		tgbotapi.NewInlineKeyboardRow(editButton),
+		tgbotapi.NewInlineKeyboardRow(mainMenuButton),
+	)
+
+	// Создаем сообщение с клавиатурой
+	msg := tgbotapi.NewMessage(chatID, "Выберите действие:")
+	msg.ReplyMarkup = keyboard
+
+	// Отправляем сообщение
+	user.Bot.Send(msg)
 }
+
 func (s *ContractorsMenu) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
 	switch s.Step {
 	case 0:
-		// Проверяем, что Message не nil
-		if update.Message == nil {
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неверный запрос. Пожалуйста, отправьте сообщение.")
-			user.Bot.Send(msg)
-			return s
-		}
-
-		// Запрашиваем у пользователя ID контрагента
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента:")
-		user.Bot.Send(msg)
+		// Отображаем меню с кнопками
+		s.ShowMenu(update, user)
 		s.Step = 1
 		return s
 
 	case 1:
-		// Проверяем, что Message не nil
-		if update.Message == nil {
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неверный запрос. Пожалуйста, отправьте сообщение.")
+		if update.CallbackQuery == nil {
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Пожалуйста, выберите действие с помощью кнопок.")
 			user.Bot.Send(msg)
 			return s
 		}
 
-		// Получаем ID контрагента из сообщения пользователя
+		switch update.CallbackQuery.Data {
+		case "add_contractor":
+			user.SetState(&CreateContractor{Step: 1})
+			user.GetState().ShowMenu(update, user)
+			return user.GetState()
+
+		case "edit_contractor":
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите ID контрагента для редактирования:")
+			user.Bot.Send(msg)
+			s.Step = 2
+			return s
+
+		case "main_menu":
+			user.SetState(user.Main)
+			user.Main.ShowMenu(update, user)
+			return user.Main
+
+		default:
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Пожалуйста, выберите действие с помощью кнопок.")
+			user.Bot.Send(msg)
+			return s
+		}
+
+	case 2:
+		if update.Message == nil {
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Пожалуйста, введите ID контрагента.")
+			user.Bot.Send(msg)
+			return s
+		}
+
 		id, err := parseIDFromMessage(update.Message.Text)
 		if err != nil {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Некорректный ввод. Убедитесь, что вы ввели целое число.")
@@ -50,99 +98,76 @@ func (s *ContractorsMenu) Handle(update tgbotapi.Update, user *state.UserContext
 			return s
 		}
 
-		// Ищем контрагента в БД
 		contractor, err := user.Storage.FindContractorById(strconv.Itoa(id))
 		if err != nil {
-			// Контрагент не найден, предлагаем создать нового
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf(
-				"Контрагент с ID %d не найден. Хотите создать нового? (да/нет)", id))
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Контрагент с ID %d не найден.", id))
 			user.Bot.Send(msg)
-			s.SelectedContractorID = id // Сохраняем ID для создания нового контрагента
-			s.Step = 3                  // Переход к шагу подтверждения создания нового контрагента
+			s.Step = 0
+			s.ShowMenu(update, user)
 			return s
 		}
 
-		// Сохраняем ID контрагента
 		s.SelectedContractorID = id
-
-		// Предлагаем пользователю действия
 		msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf(
-			"Контрагент найден: *%s*.\nВыберите действие:\n1. Редактировать имя\n2. Редактировать список машин\n3. Вывести прайслист",
+			"Контрагент найден: *%s*.\nВыберите действие:",
 			contractor.Name,
 		))
 		msg.ParseMode = "Markdown"
+
+		// Создаем кнопки для действий
+		editNameButton := tgbotapi.NewInlineKeyboardButtonData("Редактировать имя", "edit_name")
+		editMachinesButton := tgbotapi.NewInlineKeyboardButtonData("Редактировать список машин", "edit_machines")
+		viewPriceListButton := tgbotapi.NewInlineKeyboardButtonData("Вывести прайслист", "view_pricelist")
+
+		// Создаем клавиатуру
+		keyboard := tgbotapi.NewInlineKeyboardMarkup(
+			tgbotapi.NewInlineKeyboardRow(editNameButton),
+			tgbotapi.NewInlineKeyboardRow(editMachinesButton),
+			tgbotapi.NewInlineKeyboardRow(viewPriceListButton),
+		)
+
+		msg.ReplyMarkup = keyboard
 		user.Bot.Send(msg)
-		s.Step = 2
+		s.Step = 3
 		return s
 
-	case 2:
-		// Проверяем, что Message не nil
-		if update.Message == nil {
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неверный запрос. Пожалуйста, выберите действие.")
-			user.Bot.Send(msg)
-			return s
-		}
-
-		// Обрабатываем выбор пользователя
-		switch update.Message.Text {
-		case "1":
-			user.SetState(&EditContractorName{ContractorID: s.SelectedContractorID,
-				Step: 1})
-			user.GetState().ShowMenu(update, user) // Переход к новому состоянию и отображение меню
-			return user.GetState()
-
-		case "2":
-			user.SetState(&EditContractorMachines{ContractorID: s.SelectedContractorID,
-				Step: 1})
-			user.GetState().ShowMenu(update, user) // Переход к новому состоянию и отображение меню
-			return user.GetState()
-
-		case "3":
-			priceLists, err := user.Storage.FindPriceListsByContractorID(s.SelectedContractorID)
-			if err != nil {
-				msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Ошибка при получении прайс-листов: %v", err))
-				user.Bot.Send(msg)
-				user.SetState(user.Main)
-				user.Main.ShowMenu(update, user) // Отображаем главное меню
-				return user.Main
-			}
-			msgText := models.PriecListToMessage(priceLists)
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, msgText)
-			msg.ParseMode = "Markdown"
-			user.Bot.Send(msg)
-			user.SetState(user.Main)
-			user.Main.ShowMenu(update, user) // Отображаем главное меню
-			return user.Main
-
-		default:
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Некорректный выбор. Выберите действие:\n1. Редактировать имя\n2. Редактировать список машин\n3. Вывести прайслист")
-			user.Bot.Send(msg)
-			return s
-		}
-
 	case 3:
-		// Подтверждение создания нового контрагента
-		if update.Message == nil {
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неверный запрос. Пожалуйста, введите 'да' или 'нет'.")
+		if update.CallbackQuery == nil {
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Пожалуйста, выберите действие с помощью кнопок.")
 			user.Bot.Send(msg)
 			return s
 		}
 
-		switch strings.ToLower(update.Message.Text) {
-		case "да":
-			// Создание нового контрагента
-			user.SetState(&CreateContractor{})
+		switch update.CallbackQuery.Data {
+		case "edit_name":
+			user.SetState(&EditContractorName{ContractorID: s.SelectedContractorID, Step: 0})
 			user.GetState().ShowMenu(update, user)
 			return user.GetState()
 
-		case "нет":
-			// Возвращаемся в главное меню
+		case "edit_machines":
+			user.SetState(&EditContractorMachines{ContractorID: s.SelectedContractorID, Step: 0})
+			user.GetState().ShowMenu(update, user)
+			return user.GetState()
+
+		case "view_pricelist":
+			priceLists, err := user.Storage.FindPriceListsByContractorID(s.SelectedContractorID)
+			if err != nil {
+				msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, fmt.Sprintf("Ошибка при получении прайс-листов: %v", err))
+				user.Bot.Send(msg)
+				user.SetState(user.Main)
+				user.Main.ShowMenu(update, user)
+				return user.Main
+			}
+			msgText := models.PriecListToMessage(priceLists)
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, msgText)
+			msg.ParseMode = "Markdown"
+			user.Bot.Send(msg)
 			user.SetState(user.Main)
 			user.Main.ShowMenu(update, user)
 			return user.Main
 
 		default:
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Некорректный ввод. Пожалуйста, введите 'да' или 'нет'.")
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Пожалуйста, выберите действие с помощью кнопок.")
 			user.Bot.Send(msg)
 			return s
 		}
@@ -163,14 +188,7 @@ type CreateContractor struct {
 }
 
 func (s *CreateContractor) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
-	// Запрашиваем имя контрагента
-	if update.Message == nil {
-		msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неверный запрос. Пожалуйста, отправьте сообщение.")
-		user.Bot.Send(msg)
-		return
-	}
-
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите имя контрагента:")
+	msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите имя контрагента:")
 	user.Bot.Send(msg)
 	s.Step = 1
 }
@@ -181,20 +199,21 @@ func (s *CreateContractor) Handle(update tgbotapi.Update, user *state.UserContex
 	case 0:
 		// Запрашиваем имя контрагента
 		if update.Message == nil {
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неверный запрос. Пожалуйста, отправьте сообщение.")
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите имя контрагента:")
 			user.Bot.Send(msg)
+			s.Step = 1
+			return nil
+		} else {
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "введено сообщение,а ожидается нажатие на кнопку")
+			user.Bot.Send(msg)
+			s.Step = 1
 			return nil
 		}
-
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите имя контрагента:")
-		user.Bot.Send(msg)
-		s.Step = 1
-		return nil
 
 	case 1:
 		// Получаем имя контрагента
 		if update.Message == nil {
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неверный запрос. Пожалуйста, отправьте сообщение.")
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Неверный запрос. Пожалуйста, отправьте сообщением имя клиента, не надо тыкать всё подряд.")
 			user.Bot.Send(msg)
 			return nil
 		}
@@ -203,7 +222,7 @@ func (s *CreateContractor) Handle(update tgbotapi.Update, user *state.UserContex
 
 		// Создаем контрагента
 		contractor := models.Contractor{Name: s.ContractorName}
-		err := user.Storage.CreateContractor(contractor)
+		err, contractorID := user.Storage.CreateContractor(contractor)
 		if err != nil {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Ошибка при создании контрагента: %v", err))
 			user.Bot.Send(msg)
@@ -213,7 +232,7 @@ func (s *CreateContractor) Handle(update tgbotapi.Update, user *state.UserContex
 		}
 
 		// Предлагаем добавить прайс-лист
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Контрагент *%s* успешно создан. Хотите добавить прайс-лист?\n\n1. Да\n2. Нет", s.ContractorName))
+		msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Контрагент *%s* успешно создан с id %d. Хотите добавить прайс-лист? Да/Нет/да/нет", s.ContractorName, contractorID))
 		msg.ParseMode = "Markdown"
 		user.Bot.Send(msg)
 		s.Step = 2
@@ -227,21 +246,20 @@ func (s *CreateContractor) Handle(update tgbotapi.Update, user *state.UserContex
 			return nil
 		}
 
-		switch update.Message.Text {
-		case "1":
+		switch strings.ToLower(update.Message.Text) {
+		case "да":
 			// Перенаправляем пользователя к созданию прайс-листа
-			user.SetState(&pricelist.CreatePriceList{})
+			user.SetState(&pricelist.CreatePriceList{ChatID: update.Message.Chat.ID})
 			user.GetState().ShowMenu(update, user)
 			return nil
 
-		case "2":
+		case "нет":
 			// Возвращаемся в главное меню
 			user.SetState(user.Main)
 			user.Main.ShowMenu(update, user)
 			return nil
-
 		default:
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Некорректный выбор. Выберите действие:\n1. Да\n2. Нет")
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Некорректный выбор. Выберите действие:\nДа/Нет")
 			user.Bot.Send(msg)
 			return nil
 		}
@@ -256,8 +274,9 @@ type EditContractorName struct {
 }
 
 func (e *EditContractorName) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите новое имя для контрагента:")
+	msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите новое имя для контрагента:")
 	user.Bot.Send(msg)
+	e.Step++
 }
 
 func (e *EditContractorName) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
@@ -270,23 +289,22 @@ func (e *EditContractorName) Handle(update tgbotapi.Update, user *state.UserCont
 		return e
 
 	case 1:
-		// Сохранение нового имени
-		newName := update.Message.Text
-		err := user.Storage.UpdateContractorName(e.ContractorID, newName)
+		// Сохраняем новое имя
+		contractor := models.Contractor{ID: int64(e.ContractorID), Name: update.Message.Text}
+		err := user.Storage.UpdateContractor(&contractor)
 		if err != nil {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка при обновлении имени: "+err.Error())
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Ошибка при изменении имени контрагента: %v", err))
 			user.Bot.Send(msg)
-			user.SetState(user.Main)
-			user.GetState().ShowMenu(update, user)
-			return e
+		} else {
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Имя контрагента успешно изменено на %s.", update.Message.Text))
+			user.Bot.Send(msg)
 		}
 
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Имя контрагента успешно обновлено.")
-		user.Bot.Send(msg)
 		user.SetState(user.Main)
-		user.GetState().ShowMenu(update, user)
+		user.Main.ShowMenu(update, user)
 		return user.Main
 	}
+
 	return e
 }
 
@@ -296,15 +314,18 @@ type EditContractorMachines struct {
 }
 
 func (e *EditContractorMachines) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Выберите действие:\n1. Добавить машину\n2. Удалить машину")
-	user.Bot.Send(msg)
+	if update.CallbackQuery != nil {
+		msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Выберите действие:\n1. Добавить машину\n2. Удалить машину")
+		user.Bot.Send(msg)
+	}
+	e.Step++
 }
 
 func (e *EditContractorMachines) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
 	switch e.Step {
 	case 0:
 		// Запрос списка действий
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Выберите действие:\n1. Добавить машину\n2. Удалить машину")
+		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Выберите действие:\n1 чтобы Добавить машину\n2 чтобы Удалить машину")
 		user.Bot.Send(msg)
 		e.Step = 1
 		return e

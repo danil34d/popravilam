@@ -17,7 +17,7 @@ type Storage interface {
 	FindCar(car string) ([]models.PriceList, error)
 	AddCar(car string, contractor string) error
 	getContractorID(contractor string) (int, error)
-	CreateContractor(contractor models.Contractor) error
+	CreateContractor(contractor models.Contractor) (error, int)
 	CreatePriceList(priceList *models.PriceList) error
 	UpdatePriceList(priceList *models.PriceList) error
 	FindPriceListByID(priceListID int) (models.PriceList, error)
@@ -59,14 +59,17 @@ func (s *storage) GetMainPriceList() ([]models.MainPriceList, error) {
 	return mainPriceLists, nil
 }
 
-func (s *storage) CreateContractor(contractor models.Contractor) error {
-	_, err := s.db.Exec("INSERT INTO contractors (name) VALUES (?)", contractor.Name)
-	return err
+func (s *storage) CreateContractor(contractor models.Contractor) (error, int) {
+	result, err := s.db.Exec("INSERT INTO contractors (name) VALUES (?)", contractor.Name)
+	id, _ := result.LastInsertId()
+	return err, int(id)
 }
 
 func (s *storage) FindPriceListByID(priceListID int) (models.PriceList, error) {
 	var priceList models.PriceList
-	err := s.db.QueryRow("SELECT * FROM price_lists WHERE id =?", priceListID).Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.Description, &priceList.ContractorID)
+	// Обновляем запрос, чтобы не стягивать цены за куб
+	err := s.db.QueryRow("SELECT id, name, driver_price, dispatcher_price, description, contractor_id FROM price_lists WHERE id =?", priceListID).
+		Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.Description, &priceList.ContractorID)
 	if err == sql.ErrNoRows {
 		return priceList, fmt.Errorf("price list with id %d not found", priceListID)
 	} else if err != nil {
@@ -133,7 +136,6 @@ func (s *storage) AddCar(car string, contractorID string) error {
 	_, err := s.db.Exec("INSERT INTO machines (number, contractor_id) VALUES (?,?)", car, contractorID)
 	return err
 }
-
 func (s *storage) FindCar(number string) ([]models.PriceList, error) {
 	number = strings.ToLower(number)
 
@@ -155,9 +157,9 @@ WHERE LOWER(m.number) = ?
 		return nil, err
 	}
 
-	// Теперь ищем все прайслисты для этого контрагента
+	// Теперь ищем все прайслисты для этого контрагента без цен за куб
 	priceListQuery := `
-SELECT id, name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, contractor_id
+SELECT id, name, driver_price, dispatcher_price, description, contractor_id
 FROM price_lists
 WHERE contractor_id = ?
 	`
@@ -170,7 +172,7 @@ WHERE contractor_id = ?
 	var priceLists []models.PriceList
 	for rows.Next() {
 		priceList := models.PriceList{}
-		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.DriverPricePerCube, &priceList.DispatcherPricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.Description, &priceList.ContractorID); err != nil {
 			return nil, err
 		}
 		priceLists = append(priceLists, priceList)
@@ -248,14 +250,28 @@ CREATE TABLE IF NOT EXISTS changes_log (
 
 // PriceLists
 func (s *storage) CreatePriceList(priceList *models.PriceList) error {
-	_, err := s.db.Exec(`INSERT INTO price_lists (name, driver_price, dispatcher_price, description, contractor_id) VALUES (?, ?, ?, ?, ?)`,
-		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.Description, priceList.ContractorID)
+	// Вычисляем цены за куб (например, делим на 30, но это можно адаптировать)
+	priceList.DriverPricePerCube = int(priceList.DriverPrice / 30)
+	priceList.DispatcherPricePerCube = int(priceList.DispatcherPrice / 30)
+
+	// Добавляем прайс-лист в базу данных
+	_, err := s.db.Exec(
+		"INSERT INTO price_lists (name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, contractor_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.DriverPricePerCube, priceList.DispatcherPricePerCube, priceList.Description, priceList.ContractorID,
+	)
 	return err
 }
 
 func (s *storage) UpdatePriceList(priceList *models.PriceList) error {
-	_, err := s.db.Exec(`UPDATE price_lists SET name = ?, driver_price = ?, dispatcher_price = ?, description = ?, contractor_id = ? WHERE id = ?`,
-		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.Description, priceList.ContractorID, priceList.ID)
+	// Пересчитываем цены за куб, если были изменены соответствующие цены
+	priceList.DriverPricePerCube = int(priceList.DriverPrice / 30)
+	priceList.DispatcherPricePerCube = int(priceList.DispatcherPrice / 30)
+
+	// Обновляем прайс-лист в базе данных
+	_, err := s.db.Exec(
+		"UPDATE price_lists SET name = ?, driver_price = ?, dispatcher_price = ?, driver_price_per_cube = ?, dispatcher_price_per_cube = ?, description = ?, contractor_id = ? WHERE id = ?",
+		priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.DriverPricePerCube, priceList.DispatcherPricePerCube, priceList.Description, priceList.ContractorID, priceList.ID,
+	)
 	return err
 }
 

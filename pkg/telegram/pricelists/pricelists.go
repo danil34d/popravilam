@@ -219,6 +219,7 @@ func (e *EditPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 
 			priceList, err := user.Storage.FindPriceListByID(int(id))
 			if err != nil {
+				fmt.Println("\t\t\n\n", err, "\n")
 				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка при получении прайс-листа. Попробуйте позже.")
 				user.Bot.Send(msg)
 				user.SetState(user.Main)
@@ -271,6 +272,7 @@ func (e *EditPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 			}
 			err := user.Storage.UpdatePriceList(&e.TempData)
 			if err != nil {
+				fmt.Println("\t\t\n\n", err, "\n")
 				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка при обновлении прайс-листа. Попробуйте позже.")
 				user.Bot.Send(msg)
 				user.SetState(user.Main)

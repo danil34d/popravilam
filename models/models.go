@@ -69,11 +69,6 @@ func MainPriceListToMessage(mainPriceLists []MainPriceList) string {
 		driverCube := item.DriverPrice / 30
 		dispatcherCube := item.DispatcherPrice / 30
 
-		machineNumbers := "🚫 Нет машин"
-		if len(item.MachineNumbers) > 0 {
-			machineNumbers = strings.Join(item.MachineNumbers, ", ")
-		}
-
 		washingRequired := "❓ Не указано"
 		if item.IsWashingRequired != nil && *item.IsWashingRequired != "" {
 			washingRequired = *item.IsWashingRequired
@@ -86,8 +81,8 @@ func MainPriceListToMessage(mainPriceLists []MainPriceList) string {
 
 		// Убираем контрагента из вывода
 		sb.WriteString(fmt.Sprintf(
-			"🆔 *ID*: %d\n📦 *Наименование*: %s\n👷‍♂️ *Цена для водителя*: %.0fРублей\n🧑‍💼 *Цена для диспетчера*: %.0fРублей\n📐 *Цена за куб для водителя*: %.0fРублей\n📐 *Цена за куб для диспетчера*: %.0fРублей\n📄 *Описание*: %s\n🧼 *Требуется мойка*: %s\n🚚 *Машины*: %s\n\n",
-			item.ID, item.Name, item.DriverPrice, item.DispatcherPrice, driverCube, dispatcherCube, description, washingRequired, machineNumbers,
+			"🆔 *ID*: %d\n📦 *Наименование*: %s\n👷‍♂️ *Цена для водителя*: %.0fРублей\n🧑‍💼 *Цена для диспетчера*: %.0fРублей\n📐 *Цена за куб для водителя*: %.0fРублей\n📐 *Цена за куб для диспетчера*: %.0fРублей\n📄 *Описание*: %s\n🧼 *Требуется мойка*: %s\n🚚 \n\n",
+			item.ID, item.Name, item.DriverPrice, item.DispatcherPrice, driverCube, dispatcherCube, description, washingRequired,
 		))
 	}
 
