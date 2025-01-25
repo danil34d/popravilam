@@ -13,7 +13,25 @@ import (
 )
 
 type Storage interface {
+	// MainPriceList methods
 	GetMainPriceList() ([]models.MainPriceList, error)
+	FindMainPriceListByID(id int) (models.MainPriceList, error)
+	CreateMainPriceList(mainPriceList *models.MainPriceList) error
+	UpdateMainPriceList(mainPriceList *models.MainPriceList) error
+
+	//GetAll
+	GetAllCars() ([]models.Machine, error)
+	GetAllPriceLists() ([]models.PriceList, error)
+	GetAllMainPriceLists() ([]models.MainPriceList, error)
+	GetAllContractors() ([]models.Contractor, error)
+
+	//Save
+	SaveContractors([]models.Contractor) error
+	SaveMachines([]models.Machine) error
+	SavePriceLists([]models.PriceList) error
+	SaveMainPriceLists([]models.MainPriceList) error
+
+	// Existing methods
 	FindCar(car string) ([]models.PriceList, error)
 	AddCar(car string, contractor string) error
 	getContractorID(contractor string) (int, error)
@@ -32,6 +50,110 @@ type Storage interface {
 
 type storage struct {
 	db *sql.DB
+}
+
+// Получить все машины
+func (s *storage) GetAllCars() ([]models.Machine, error) {
+	var machines []models.Machine
+
+	query := `SELECT id, number, contractor_id FROM machines`
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get all cars: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var machine models.Machine
+		if err := rows.Scan(&machine.ID, &machine.Number, &machine.ContractorID); err != nil {
+			return nil, fmt.Errorf("failed to scan machine: %w", err)
+		}
+		machines = append(machines, machine)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error occurred during row iteration: %w", err)
+	}
+
+	return machines, nil
+}
+
+// Получить все прайс-листы
+func (s *storage) GetAllPriceLists() ([]models.PriceList, error) {
+	var priceLists []models.PriceList
+
+	query := `SELECT id, name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, contractor_id FROM price_lists`
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get all price lists: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var priceList models.PriceList
+		if err := rows.Scan(&priceList.ID, &priceList.Name, &priceList.DriverPrice, &priceList.DispatcherPrice, &priceList.DriverPricePerCube, &priceList.DispatcherPricePerCube, &priceList.Description, &priceList.ContractorID); err != nil {
+			return nil, fmt.Errorf("failed to scan price list: %w", err)
+		}
+		priceLists = append(priceLists, priceList)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error occurred during row iteration: %w", err)
+	}
+
+	return priceLists, nil
+}
+
+// Получить все записи из main_price_list
+func (s *storage) GetAllMainPriceLists() ([]models.MainPriceList, error) {
+	var mainPriceLists []models.MainPriceList
+
+	query := `SELECT id, name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, is_washing_required FROM main_price_list`
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get all main price lists: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var mainPriceList models.MainPriceList
+		if err := rows.Scan(&mainPriceList.ID, &mainPriceList.Name, &mainPriceList.DriverPrice, &mainPriceList.DispatcherPrice, &mainPriceList.DriverPricePerCube, &mainPriceList.DriverPricePerCube, &mainPriceList.Description, &mainPriceList.IsWashingRequired); err != nil {
+			return nil, fmt.Errorf("failed to scan main price list: %w", err)
+		}
+		mainPriceLists = append(mainPriceLists, mainPriceList)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error occurred during row iteration: %w", err)
+	}
+
+	return mainPriceLists, nil
+}
+
+// Получить все подрядчиков
+func (s *storage) GetAllContractors() ([]models.Contractor, error) {
+	var contractors []models.Contractor
+
+	query := `SELECT id, name FROM contractors`
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get all contractors: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var contractor models.Contractor
+		if err := rows.Scan(&contractor.ID, &contractor.Name); err != nil {
+			return nil, fmt.Errorf("failed to scan contractor: %w", err)
+		}
+		contractors = append(contractors, contractor)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error occurred during row iteration: %w", err)
+	}
+
+	return contractors, nil
 }
 
 func (s *storage) GetMainPriceList() ([]models.MainPriceList, error) {
@@ -131,6 +253,121 @@ func NewStorage(dbPath string) (Storage, *sql.DB, error) {
 
 	return &storage{db: db}, db, nil
 }
+func (s *storage) SaveContractors(contractors []models.Contractor) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT OR REPLACE INTO contractors (id, name) 
+		VALUES ((SELECT id FROM contractors WHERE name = ?), ?)`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare insert/replace contractor statement: %w", err)
+	}
+	defer stmt.Close()
+
+	for _, contractor := range contractors {
+		_, err := stmt.Exec(contractor.Name, contractor.Name)
+		if err != nil {
+			return fmt.Errorf("failed to insert/replace contractor: %w", err)
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (s *storage) SaveMachines(machines []models.Machine) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT OR REPLACE INTO machines (id, number, contractor_id) 
+		VALUES ((SELECT id FROM machines WHERE number = ?), ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare insert/replace machine statement: %w", err)
+	}
+	defer stmt.Close()
+
+	for _, machine := range machines {
+		_, err := stmt.Exec(machine.Number, machine.Number, machine.ContractorID)
+		if err != nil {
+			return fmt.Errorf("failed to insert/replace machine: %w", err)
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (s *storage) SavePriceLists(priceLists []models.PriceList) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT OR REPLACE INTO price_lists (id, name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, contractor_id) 
+		VALUES ((SELECT id FROM price_lists WHERE name = ? AND contractor_id = ?), ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare insert/replace price list statement: %w", err)
+	}
+	defer stmt.Close()
+
+	for _, priceList := range priceLists {
+		_, err := stmt.Exec(priceList.Name, priceList.ContractorID, priceList.Name, priceList.DriverPrice, priceList.DispatcherPrice, priceList.DriverPricePerCube, priceList.DispatcherPricePerCube, priceList.Description, priceList.ContractorID)
+		if err != nil {
+			return fmt.Errorf("failed to insert/replace price list: %w", err)
+		}
+	}
+
+	return tx.Commit()
+}
+func (s *storage) SaveMainPriceLists(lists []models.MainPriceList) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(`
+		INSERT INTO main_price_list (
+			name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, is_washing_required
+		) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET
+			driver_price = excluded.driver_price,
+			dispatcher_price = excluded.dispatcher_price,
+			driver_price_per_cube = excluded.driver_price_per_cube,
+			dispatcher_price_per_cube = excluded.dispatcher_price_per_cube,
+			description = excluded.description,
+			is_washing_required = excluded.is_washing_required
+	`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare insert/update main price list statement: %w", err)
+	}
+	defer stmt.Close()
+
+	for _, list := range lists {
+		_, err := stmt.Exec(
+			list.Name,
+			list.DriverPrice,
+			list.DispatcherPrice,
+			list.DriverPricePerCube,
+			list.DispatcherPricePerCube,
+			list.Description,
+			list.IsWashingRequired,
+		)
+		if err != nil {
+			return fmt.Errorf("failed to insert/update main price list: %w", err)
+		}
+	}
+
+	return tx.Commit()
+}
 
 func (s *storage) AddCar(car string, contractorID string) error {
 	_, err := s.db.Exec("INSERT INTO machines (number, contractor_id) VALUES (?,?)", car, contractorID)
@@ -227,17 +464,6 @@ CREATE TABLE IF NOT EXISTS main_price_list (
 	is_washing_required TEXT
 );
 
--- Создание таблицы changes_log
-CREATE TABLE IF NOT EXISTS changes_log (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	table_name TEXT NOT NULL,
-	record_id INTEGER NOT NULL,
-	field_name TEXT NOT NULL,
-	old_value TEXT,
-	new_value TEXT,
-	updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
 	`
 
 	_, err := s.db.Exec(schema)
@@ -246,6 +472,68 @@ CREATE TABLE IF NOT EXISTS changes_log (
 	}
 
 	return nil
+}
+
+// FindMainPriceListByID — метод для поиска записи в main_price_list по ID
+func (s *storage) FindMainPriceListByID(id int) (models.MainPriceList, error) {
+	var mainPriceList models.MainPriceList
+	err := s.db.QueryRow("SELECT id, name, driver_price, dispatcher_price, description, is_washing_required FROM main_price_list WHERE id = ?", id).
+		Scan(&mainPriceList.ID, &mainPriceList.Name, &mainPriceList.DriverPrice, &mainPriceList.DispatcherPrice, &mainPriceList.Description, &mainPriceList.IsWashingRequired)
+	if err == sql.ErrNoRows {
+		return mainPriceList, fmt.Errorf("main price list with id %d not found", id)
+	} else if err != nil {
+		return mainPriceList, err
+	}
+	return mainPriceList, nil
+}
+
+// FindAllMainPriceLists — метод для поиска всех записей в main_price_list
+func (s *storage) FindAllMainPriceLists() ([]models.MainPriceList, error) {
+	rows, err := s.db.Query("SELECT id, name, driver_price, dispatcher_price, description, is_washing_required FROM main_price_list")
+	if err != nil {
+		return nil, fmt.Errorf("ошибка выполнения запроса: %w", err)
+	}
+	defer rows.Close()
+
+	var mainPriceLists []models.MainPriceList
+	for rows.Next() {
+		var mainPriceList models.MainPriceList
+		err := rows.Scan(&mainPriceList.ID, &mainPriceList.Name, &mainPriceList.DriverPrice, &mainPriceList.DispatcherPrice, &mainPriceList.Description, &mainPriceList.IsWashingRequired)
+		if err != nil {
+			return nil, fmt.Errorf("ошибка считывания строки: %w", err)
+		}
+		mainPriceLists = append(mainPriceLists, mainPriceList)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("ошибка обработки результата: %w", err)
+	}
+
+	return mainPriceLists, nil
+}
+
+// CreateMainPriceList — метод для добавления новой записи в main_price_list
+func (s *storage) CreateMainPriceList(mainPriceList *models.MainPriceList) error {
+	_, err := s.db.Exec(
+		"INSERT INTO main_price_list (name, driver_price, dispatcher_price, description, is_washing_required) VALUES (?, ?, ?, ?, ?)",
+		mainPriceList.Name, mainPriceList.DriverPrice, mainPriceList.DispatcherPrice, mainPriceList.Description, mainPriceList.IsWashingRequired,
+	)
+	return err
+}
+
+// UpdateMainPriceList — метод для обновления записи в main_price_list
+func (s *storage) UpdateMainPriceList(mainPriceList *models.MainPriceList) error {
+	_, err := s.db.Exec(
+		"UPDATE main_price_list SET name = ?, driver_price = ?, dispatcher_price = ?, description = ?, is_washing_required = ? WHERE id = ?",
+		mainPriceList.Name, mainPriceList.DriverPrice, mainPriceList.DispatcherPrice, mainPriceList.Description, mainPriceList.IsWashingRequired, mainPriceList.ID,
+	)
+	return err
+}
+
+// RemoveMainPriceList — метод для удаления записи из main_price_list
+func (s *storage) RemoveMainPriceList(id int) error {
+	_, err := s.db.Exec("DELETE FROM main_price_list WHERE id = ?", id)
+	return err
 }
 
 // PriceLists

@@ -1,228 +1,367 @@
 package excel
 
 import (
-	"database/sql"
+	"cmd/main.go/models"
 	"fmt"
-	"github.com/xuri/excelize/v2"
-	"os"
-	"path/filepath"
 	"strconv"
+
+	"github.com/xuri/excelize/v2"
+
+	"cmd/main.go/internal/storage"
 )
 
 type Excel interface {
-	// Экспорт данных из БД в Excel-файл
+	CreateExcelFromDB() (string, error)
+	ParseExcelIntoDB(filePath string) error
 	GetDatabase() (string, error)
-	// Импорт данных из Excel-файла в БД
 	ParseIntoDatabase(filePath string) error
 }
 
-type Excelimpl struct {
-	db      *sql.DB
-	filedir string // Директория для сохранения файлов
+type ExcelImpl struct {
+	storage storage.Storage
+	filedir string
 }
 
-// NewExcelimpl создаёт новый экземпляр Excelimpl
-func NewExcelimpl(db *sql.DB, filedir string) (*Excelimpl, error) {
-	if db == nil {
-		return nil, fmt.Errorf("database connection cannot be nil")
-	}
-
-	if _, err := os.Stat(filedir); os.IsNotExist(err) {
-		if err := os.MkdirAll(filedir, os.ModePerm); err != nil {
-			return nil, fmt.Errorf("failed to create directory %s: %w", filedir, err)
-		}
-	}
-
-	return &Excelimpl{
-		db:      db,
-		filedir: filedir,
-	}, nil
+func NewExcelimpl(storage storage.Storage, filedir string) *ExcelImpl {
+	return &ExcelImpl{storage: storage, filedir: filedir}
 }
 
-// GetDatabase экспортирует данные из БД в Excel-файл
-func (e *Excelimpl) GetDatabase() (string, error) {
-	file := excelize.NewFile()
+func (e *ExcelImpl) CreateExcelFromDB() (string, error) {
+	f := excelize.NewFile()
 
-	// Таблицы для экспорта
-	tables := []struct {
-		name    string
-		sheet   string
-		headers []string
-		query   string
-	}{
-		{
-			name:    "Подрядчики",
-			sheet:   "Подрядчики",
-			headers: []string{"ID", "Название"},
-			query:   "SELECT id, name FROM contractors",
-		},
-		{
-			name:    "Машины",
-			sheet:   "Машины",
-			headers: []string{"ID", "Номер", "ID Подрядчика"},
-			query:   "SELECT id, number, contractor_id FROM machines",
-		},
-		{
-			name:    "Прайс-листы",
-			sheet:   "Прайс-листы",
-			headers: []string{"ID", "Название", "Цена Водителя", "Цена Диспетчера", "Цена за куб Водителя", "Цена за куб Диспетчера", "Описание", "ID Подрядчика"},
-			query:   "SELECT id, name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, contractor_id FROM price_lists",
-		},
-		{
-			name:    "Основные Прайс-листы",
-			sheet:   "Основные Прайс-листы",
-			headers: []string{"ID", "Название", "Цена Водителя", "Цена Диспетчера", "Цена за куб Водителя", "Цена за куб Диспетчера", "Описание", "Нужна мойка"},
-			query:   "SELECT id, name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, is_washing_required FROM main_price_list",
-		},
-		{
-			name:    "Лог Изменений",
-			sheet:   "Лог Изменений",
-			headers: []string{"ID", "Таблица", "ID Записи", "Поле", "Старое значение", "Новое значение", "Дата обновления"},
-			query:   "SELECT id, table_name, record_id, field_name, old_value, new_value, updated_at FROM changes_log",
-		},
+	// Create sheets
+	f.NewSheet("Контрагенты")
+	f.NewSheet("Машины")
+	f.NewSheet("Прайс-листы")
+	f.NewSheet("Основной прайс-лист")
+
+	// Set headers
+	headers := map[string][]string{
+		"Контрагенты":         {"ID", "Название"},
+		"Машины":              {"ID", "Номер", "ID Контрагента"},
+		"Прайс-листы":         {"ID", "Название", "Цена для водителя", "Цена для диспетчера", "Цена за куб для водителя", "Цена за куб для диспетчера", "Описание", "ID Контрагента"},
+		"Основной прайс-лист": {"ID", "Название", "Цена для водителя", "Цена для диспетчера", "Цена за куб для водителя", "Цена за куб для диспетчера", "Описание", "Требуется мойка"},
 	}
 
-	for _, table := range tables {
-		file.NewSheet(table.sheet)
-		file.SetSheetRow(table.sheet, "A1", &table.headers)
-
-		rows, err := e.db.Query(table.query)
-		if err != nil {
-			return "", fmt.Errorf("ошибка запроса данных из таблицы %s: %w", table.name, err)
-		}
-		defer rows.Close()
-
-		rowIndex := 2
-		for rows.Next() {
-			columns := make([]interface{}, len(table.headers))
-			columnPointers := make([]interface{}, len(table.headers))
-			for i := range columns {
-				columnPointers[i] = &columns[i]
-			}
-
-			if err := rows.Scan(columnPointers...); err != nil {
-				return "", fmt.Errorf("ошибка чтения данных из таблицы %s: %w", table.name, err)
-			}
-
-			file.SetSheetRow(table.sheet, fmt.Sprintf("A%d", rowIndex), &columns)
-			rowIndex++
+	for sheet, header := range headers {
+		for i, h := range header {
+			cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+			f.SetCellValue(sheet, cell, h)
 		}
 	}
 
-	// Устанавливаем путь для сохранения файла
-	filePath := filepath.Join(e.filedir, "database.xlsx")
-	if err := file.SaveAs(filePath); err != nil {
-		return "", fmt.Errorf("ошибка сохранения файла .xlsx: %w", err)
+	// Fill data
+	contractors, _ := e.storage.GetAllContractors()
+	machines, _ := e.storage.GetAllCars()
+	priceLists, _ := e.storage.GetAllPriceLists()
+	mainPriceLists, err := e.storage.GetAllMainPriceLists()
+	if err != nil {
+		return "", fmt.Errorf("failed to get main price lists: %w", err)
+	}
+
+	for i, c := range contractors {
+		f.SetCellValue("Контрагенты", fmt.Sprintf("A%d", i+2), c.ID)
+		f.SetCellValue("Контрагенты", fmt.Sprintf("B%d", i+2), c.Name)
+	}
+
+	for i, m := range machines {
+		f.SetCellValue("Машины", fmt.Sprintf("A%d", i+2), m.ID)
+		f.SetCellValue("Машины", fmt.Sprintf("B%d", i+2), m.Number)
+		f.SetCellValue("Машины", fmt.Sprintf("C%d", i+2), m.ContractorID)
+	}
+
+	for i, p := range priceLists {
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("A%d", i+2), p.ID)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("B%d", i+2), p.Name)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("C%d", i+2), p.DriverPrice)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("D%d", i+2), p.DispatcherPrice)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("E%d", i+2), p.DriverPricePerCube)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("F%d", i+2), p.DispatcherPricePerCube)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("G%d", i+2), p.Description)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("H%d", i+2), p.ContractorID)
+	}
+
+	for i, m := range mainPriceLists {
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("Aф%d", i+2), m.ID)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("B%d", i+2), m.Name)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("C%d", i+2), m.DriverPrice)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("D%d", i+2), m.DispatcherPrice)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("E%d", i+2), m.DriverPricePerCube)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("F%d", i+2), m.DispatcherPricePerCube)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("G%d", i+2), m.Description)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("H%d", i+2), m.IsWashingRequired)
+	}
+
+	filePath := fmt.Sprintf("%s/database_export.xlsx", e.filedir)
+	if err := f.SaveAs(filePath); err != nil {
+		return "", err
 	}
 
 	return filePath, nil
 }
 
-// ParseIntoDatabase импортирует данные из Excel-файла в БД
-func (e *Excelimpl) ParseIntoDatabase(filePath string) error {
-	// Открытие файла Excel
-	file, err := excelize.OpenFile(filePath)
+func (e *ExcelImpl) ParseExcelIntoDB(filePath string) error {
+	f, err := excelize.OpenFile(filePath)
 	if err != nil {
-		return fmt.Errorf("ошибка открытия файла Excel: %w", err)
+		return err
+	}
+	defer f.Close()
+
+	// Parse contractors
+	rows, _ := f.GetRows("Контрагенты")
+	var contractors []models.Contractor
+	for i, row := range rows {
+		if i == 0 {
+			continue // Skip header
+		}
+		id, _ := strconv.ParseInt(row[0], 10, 64)
+		contractors = append(contractors, models.Contractor{ID: id, Name: row[1]})
+	}
+	if err := e.storage.SaveContractors(contractors); err != nil {
+		return err
 	}
 
-	// Массив с данными для импортирования
-	tables := []struct {
-		sheet       string
-		headers     []string
-		selectQuery string
-		insert      string
-		update      string
-	}{
-		{
-			sheet:       "Основные Прайс-листы",
-			headers:     []string{"ID", "Название", "Цена Водителя", "Цена Диспетчера", "Цена за куб Водителя", "Цена за куб Диспетчера", "Описание", "Нужна мойка"},
-			selectQuery: "SELECT COUNT(*) FROM main_price_list WHERE id = ?",
-			insert:      "INSERT INTO main_price_list (id, name, driver_price, dispatcher_price, driver_price_per_cube, dispatcher_price_per_cube, description, is_washing_required) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			update:      "UPDATE main_price_list SET name = ?, driver_price = ?, dispatcher_price = ?, driver_price_per_cube = ?, dispatcher_price_per_cube = ?, description = ?, is_washing_required = ? WHERE id = ?",
-		},
+	// Parse machines
+	rows, _ = f.GetRows("Машины")
+	var machines []models.Machine
+	for i, row := range rows {
+		if i == 0 {
+			continue // Skip header
+		}
+		id, _ := strconv.ParseInt(row[0], 10, 64)
+		contractorID, _ := strconv.ParseInt(row[2], 10, 64)
+		machines = append(machines, models.Machine{ID: id, Number: row[1], ContractorID: contractorID})
+	}
+	if err := e.storage.SaveMachines(machines); err != nil {
+		return err
 	}
 
-	// Чтение данных из Excel
-	for _, table := range tables {
-		rows, err := file.Rows(table.sheet)
-		if err != nil {
-			return fmt.Errorf("ошибка чтения листа %s: %w", table.sheet, err)
+	// Parse price lists
+	rows, _ = f.GetRows("Прайс-листы")
+	var priceLists []models.PriceList
+	for i, row := range rows {
+		if i == 0 {
+			continue // Skip header
+		}
+		id, _ := strconv.ParseInt(row[0], 10, 64)
+		driverPrice, _ := strconv.ParseFloat(row[2], 64)
+		dispatcherPrice, _ := strconv.ParseFloat(row[3], 64)
+		contractorID, _ := strconv.ParseInt(row[7], 10, 64)
+		priceLists = append(priceLists, models.PriceList{
+			ID:                     id,
+			Name:                   row[1],
+			DriverPrice:            driverPrice,
+			DispatcherPrice:        dispatcherPrice,
+			DriverPricePerCube:     int(driverPrice / 30),
+			DispatcherPricePerCube: int(dispatcherPrice / 30),
+			Description:            row[6],
+			ContractorID:           contractorID,
+		})
+	}
+	if err := e.storage.SavePriceLists(priceLists); err != nil {
+		return err
+	}
+
+	// Parse main price list
+	rows, err = f.GetRows("Основной прайс-лист")
+	if err != nil {
+		return fmt.Errorf("failed to get rows from Основной прайс-лист sheet: %w", err)
+	}
+	for i, row := range rows {
+		if i == 0 {
+			continue // Skip header
+		}
+		id, _ := strconv.ParseInt(row[0], 10, 64)
+		driverPrice, _ := strconv.ParseFloat(row[2], 64)
+		dispatcherPrice, _ := strconv.ParseFloat(row[3], 64)
+		driverPricePerCube, _ := strconv.Atoi(row[4])
+		dispatcherPricePerCube, _ := strconv.Atoi(row[5])
+		description := row[6]
+		isWashingRequired := row[7]
+
+		mainPriceList := models.MainPriceList{
+			ID:                     id,
+			Name:                   row[1],
+			DriverPrice:            driverPrice,
+			DispatcherPrice:        dispatcherPrice,
+			DriverPricePerCube:     driverPricePerCube,
+			DispatcherPricePerCube: dispatcherPricePerCube,
+			Description:            &description,
+			IsWashingRequired:      &isWashingRequired,
 		}
 
-		// Пропускаем первую строку (заголовки)
-		rows.Next()
-
-		// Подготовка к выполнению вставки или обновления данных
-		for rowIndex := 2; rows.Next(); rowIndex++ { // начинаем с 2-й строки
-			var values []interface{}
-
-			// Получаем значения ячеек в строке по индексам
-			for colIndex := 0; colIndex < len(table.headers); colIndex++ {
-				cell, err := file.GetCellValue(table.sheet, fmt.Sprintf("%s%d", string('A'+colIndex), rowIndex))
-				if err != nil {
-					return fmt.Errorf("ошибка получения значения ячейки %s%d: %w", string('A'+colIndex), rowIndex, err)
-				}
-
-				// Преобразование данных в нужный тип
-				if colIndex == 0 { // ID (предположим, что это целое число)
-					intValue, err := strconv.Atoi(cell)
-					if err == nil {
-						values = append(values, intValue)
-					} else {
-						values = append(values, nil) // Если ошибка преобразования, передаем nil
-					}
-				} else if colIndex == 2 || colIndex == 3 || colIndex == 4 { // Цены, могут быть числами с плавающей точкой
-					// Обрабатываем пустые строки как NULL
-					if cell == "" {
-						values = append(values, nil) // Передаем NULL, если ячейка пустая
-					} else {
-						floatValue, err := strconv.ParseFloat(cell, 64)
-						if err == nil {
-							values = append(values, floatValue)
-						} else {
-							values = append(values, nil) // Если ошибка преобразования, передаем NULL
-						}
-					}
-				} else if colIndex == 7 { // Нужна мойка (логическое значение)
-					boolValue := cell == "Да" // Например, если "Да", то TRUE
-					values = append(values, boolValue)
-				} else {
-					values = append(values, cell) // Строковые данные передаем как есть
-				}
+		if id == 0 {
+			if err := e.storage.CreateMainPriceList(&mainPriceList); err != nil {
+				return fmt.Errorf("failed to create main price list: %w", err)
 			}
-
-			// Подготовка запросов
-			stmtSelect, err := e.db.Prepare(table.selectQuery)
-			if err != nil {
-				return fmt.Errorf("ошибка подготовки запроса SELECT для таблицы %s: %w", table.sheet, err)
-			}
-			defer stmtSelect.Close()
-
-			var count int
-			err = stmtSelect.QueryRow(values[0]).Scan(&count)
-			if err != nil {
-				return fmt.Errorf("ошибка выполнения запроса SELECT для таблицы %s: %w", table.sheet, err)
-			}
-
-			var stmt *sql.Stmt
-			if count > 0 {
-				// Обновление записи
-				stmt, err = e.db.Prepare(table.update)
-			} else {
-				// Вставка новой записи
-				stmt, err = e.db.Prepare(table.insert)
-			}
-			if err != nil {
-				return fmt.Errorf("ошибка подготовки запроса для вставки или обновления в таблице %s: %w", table.sheet, err)
-			}
-			defer stmt.Close()
-
-			_, err = stmt.Exec(values...)
-			if err != nil {
-				return fmt.Errorf("ошибка выполнения запроса для вставки или обновления в таблице %s: %w", table.sheet, err)
+		} else {
+			if err := e.storage.UpdateMainPriceList(&mainPriceList); err != nil {
+				return fmt.Errorf("failed to update main price list: %w", err)
 			}
 		}
+	}
+
+	return nil
+}
+
+func (e *ExcelImpl) GetDatabase() (string, error) {
+	f := excelize.NewFile()
+
+	// Create sheets
+	f.NewSheet("Контрагенты")
+	f.NewSheet("Машины")
+	f.NewSheet("Прайс-листы")
+	f.NewSheet("Основной прайс-лист")
+
+	// Set headers
+	headers := map[string][]string{
+		"Контрагенты":         {"ID", "Название"},
+		"Машины":              {"ID", "Номер", "ID Контрагента"},
+		"Прайс-листы":         {"ID", "Название", "Цена для водителя", "Цена для диспетчера", "Цена за куб для водителя", "Цена за куб для диспетчера", "Описание", "ID Контрагента"},
+		"Основной прайс-лист": {"ID", "Название", "Цена для водителя", "Цена для диспетчера", "Цена за куб для водителя", "Цена за куб для диспетчера", "Описание", "Требуется мойка"},
+	}
+
+	for sheet, header := range headers {
+		for i, h := range header {
+			cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+			f.SetCellValue(sheet, cell, h)
+		}
+	}
+
+	// Fill data
+	contractors, _ := e.storage.GetAllContractors()
+	machines, _ := e.storage.GetAllCars()
+	priceLists, _ := e.storage.GetAllPriceLists()
+	mainPriceLists, err := e.storage.GetAllMainPriceLists()
+	if err != nil {
+		return "", fmt.Errorf("failed to get main price lists: %w", err)
+	}
+
+	for i, c := range contractors {
+		f.SetCellValue("Контрагенты", fmt.Sprintf("A%d", i+2), c.ID)
+		f.SetCellValue("Контрагенты", fmt.Sprintf("B%d", i+2), c.Name)
+	}
+
+	for i, m := range machines {
+		f.SetCellValue("Машины", fmt.Sprintf("A%d", i+2), m.ID)
+		f.SetCellValue("Машины", fmt.Sprintf("B%d", i+2), m.Number)
+		f.SetCellValue("Машины", fmt.Sprintf("C%d", i+2), m.ContractorID)
+	}
+
+	for i, p := range priceLists {
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("A%d", i+2), p.ID)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("B%d", i+2), p.Name)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("C%d", i+2), p.DriverPrice)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("D%d", i+2), p.DispatcherPrice)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("E%d", i+2), p.DriverPricePerCube)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("F%d", i+2), p.DispatcherPricePerCube)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("G%d", i+2), p.Description)
+		f.SetCellValue("Прайс-листы", fmt.Sprintf("H%d", i+2), p.ContractorID)
+	}
+
+	for i, m := range mainPriceLists {
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("A%d", i+2), m.ID)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("B%d", i+2), m.Name)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("C%d", i+2), m.DriverPrice)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("D%d", i+2), m.DispatcherPrice)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("E%d", i+2), m.DriverPricePerCube)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("F%d", i+2), m.DispatcherPricePerCube)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("G%d", i+2), m.Description)
+		f.SetCellValue("Основной прайс-лист", fmt.Sprintf("H%d", i+2), m.IsWashingRequired)
+	}
+
+	filePath := fmt.Sprintf("%s/database_export.xlsx", e.filedir)
+	if err := f.SaveAs(filePath); err != nil {
+		return "", err
+	}
+
+	return filePath, nil
+}
+func (e *ExcelImpl) ParseIntoDatabase(filePath string) error {
+	f, err := excelize.OpenFile(filePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	// Parse contractors
+	rows, _ := f.GetRows("Контрагенты")
+	var contractors []models.Contractor
+	for i, row := range rows {
+		if i == 0 {
+			continue // Skip header
+		}
+		id, _ := strconv.ParseInt(row[0], 10, 64)
+		contractors = append(contractors, models.Contractor{ID: id, Name: row[1]})
+	}
+	if err := e.storage.SaveContractors(contractors); err != nil {
+		return err
+	}
+
+	// Parse machines
+	rows, _ = f.GetRows("Машины")
+	var machines []models.Machine
+	for i, row := range rows {
+		if i == 0 {
+			continue // Skip header
+		}
+		id, _ := strconv.ParseInt(row[0], 10, 64)
+		contractorID, _ := strconv.ParseInt(row[2], 10, 64)
+		machines = append(machines, models.Machine{ID: id, Number: row[1], ContractorID: contractorID})
+	}
+	if err := e.storage.SaveMachines(machines); err != nil {
+		return err
+	}
+
+	// Parse price lists
+	rows, _ = f.GetRows("Прайс-листы")
+	var priceLists []models.PriceList
+	for i, row := range rows {
+		if i == 0 {
+			continue // Skip header
+		}
+		id, _ := strconv.ParseInt(row[0], 10, 64)
+		driverPrice, _ := strconv.ParseFloat(row[2], 64)
+		dispatcherPrice, _ := strconv.ParseFloat(row[3], 64)
+		contractorID, _ := strconv.ParseInt(row[7], 10, 64)
+		priceLists = append(priceLists, models.PriceList{
+			ID:                     id,
+			Name:                   row[1],
+			DriverPrice:            driverPrice,
+			DispatcherPrice:        dispatcherPrice,
+			DriverPricePerCube:     int(driverPrice / 30),
+			DispatcherPricePerCube: int(dispatcherPrice / 30),
+			Description:            row[6],
+			ContractorID:           contractorID,
+		})
+	}
+	if err := e.storage.SavePriceLists(priceLists); err != nil {
+		return err
+	}
+
+	// Parse main price list
+	rows, _ = f.GetRows("Основной прайс-лист")
+	var mainPriceLists []models.MainPriceList
+	for i, row := range rows {
+		if i == 0 {
+			continue // Skip header
+		}
+		driverPrice, _ := strconv.ParseFloat(row[2], 64)
+		dispatcherPrice, _ := strconv.ParseFloat(row[3], 64)
+		driverPricePerCube, _ := strconv.ParseFloat(row[4], 64)
+		dispatcherPricePerCube, _ := strconv.ParseFloat(row[5], 64)
+		mainPriceLists = append(mainPriceLists, models.MainPriceList{
+			Name:                   row[1],
+			DriverPrice:            driverPrice,
+			DispatcherPrice:        dispatcherPrice,
+			DriverPricePerCube:     int(driverPricePerCube),
+			DispatcherPricePerCube: int(dispatcherPricePerCube),
+			Description:            &row[6],
+			IsWashingRequired:      &row[7],
+		})
+	}
+	if err := e.storage.SaveMainPriceLists(mainPriceLists); err != nil {
+		return err
 	}
 
 	return nil

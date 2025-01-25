@@ -33,13 +33,13 @@ func main() {
 	}
 
 	// Инициализация хранилища
-	mystorage, db, err := storage.NewStorage("./data/mydatabase.db")
+	mystorage, _, err := storage.NewStorage("./data/mydatabase.db")
 	if err != nil {
 		panic(err)
 	}
 	defer mystorage.Close()
 
-	exc, err := excel.NewExcelimpl(db, "./xslss")
+	exc := excel.NewExcelimpl(mystorage, "./xslss")
 	if err != nil {
 		panic("эксель слой не загрузился")
 	}

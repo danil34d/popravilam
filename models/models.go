@@ -47,14 +47,16 @@ func PriecListToMessage(priceLists []PriceList) string {
 }
 
 type MainPriceList struct {
-	ID                int64    `json:"id"`
-	Name              string   `json:"name"`
-	DriverPrice       float64  `json:"driver_price"`
-	DispatcherPrice   float64  `json:"dispatcher_price"`
-	Description       *string  `json:"description"` // Используем указатель для nullable поля
-	IsWashingRequired *string  `json:"is_washing_required"`
-	MachineNumbers    []string `json:"machine_numbers"`
-	ContractorName    *string  `json:"contractor_name"`
+	ID                     int64   `json:"id"`
+	Name                   string  `json:"name"`
+	DriverPrice            float64 `json:"driver_price"`
+	DispatcherPrice        float64 `json:"dispatcher_price"`
+	DriverPricePerCube     int
+	DispatcherPricePerCube int
+	Description            *string  `json:"description"` // Используем указатель для nullable поля
+	IsWashingRequired      *string  `json:"is_washing_required"`
+	MachineNumbers         []string `json:"machine_numbers"`
+	ContractorName         *string  `json:"contractor_name"`
 }
 
 // MainPriceListToMessage формирует сообщение на основе списка MainPriceList
@@ -81,7 +83,7 @@ func MainPriceListToMessage(mainPriceLists []MainPriceList) string {
 
 		// Убираем контрагента из вывода
 		sb.WriteString(fmt.Sprintf(
-			"🆔 *ID*: %d\n📦 *Наименование*: %s\n👷‍♂️ *Цена для водителя*: %.0fРублей\n🧑‍💼 *Цена для диспетчера*: %.0fРублей\n📐 *Цена за куб для водителя*: %.0fРублей\n📐 *Цена за куб для диспетчера*: %.0fРублей\n📄 *Описание*: %s\n🧼 *Требуется мойка*: %s\n🚚 \n\n",
+			"🆔 *ID*: %d\n📦 *Наименование*: %s\n👷‍♂️ *Цена для водителя*: %.0fРублей\n🧑‍💼 *Цена для диспетчера*: %.0fРублей\n📐 *Цена за куб для водителя*: %.0fРублей\n📐 *Цена за куб для диспетчера*: %.0fРублей\n📄 *Описание*: %s\n🧼 *Требуется мойка*: %s \n\n",
 			item.ID, item.Name, item.DriverPrice, item.DispatcherPrice, driverCube, dispatcherCube, description, washingRequired,
 		))
 	}
