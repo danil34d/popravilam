@@ -61,10 +61,9 @@ func (s *PriceListMenu) Handle(update tgbotapi.Update, user *state.UserContext) 
 		// Используем update.CallbackQuery.Message для получения сообщения
 		switch update.CallbackQuery.Data {
 		case "create_price_list":
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите название прайслиста")
-			user.Bot.Send(msg)
-			user.SetState(&CreatePriceList{Step: 2})
 
+			user.SetState(&CreatePriceList{ChatID: update.CallbackQuery.Message.Chat.ID})
+			user.GetState().ShowMenu(update, user)
 			return user.GetState()
 
 		case "edit_price_list":
@@ -107,7 +106,33 @@ type CreatePriceList struct {
 }
 
 func (c *CreatePriceList) ShowMenu(update tgbotapi.Update, user *state.UserContext) {
-	msg := tgbotapi.NewMessage(c.ChatID, "Введите название прайслиста.")
+	// Получаем список прайс-листов
+	priceLists, err := user.Storage.GetAllMainPriceLists()
+	if err != nil {
+		msg := tgbotapi.NewMessage(c.ChatID, "Ошибка при получении списка прайс-листов: "+err.Error())
+		user.Bot.Send(msg)
+		return
+	}
+
+	if len(priceLists) == 0 {
+		msg := tgbotapi.NewMessage(c.ChatID, "📭 Список главных прайс-листов пуст.")
+		user.Bot.Send(msg)
+		return
+	}
+
+	// Создаём сообщение с пронумерованным списком
+	var sb strings.Builder
+	sb.WriteString("📋 *Список прайс-листов:*\n")
+	for i, item := range priceLists {
+		sb.WriteString(fmt.Sprintf("%d. %s\n", i+1, item.Name))
+	}
+
+	msg := tgbotapi.NewMessage(c.ChatID, sb.String())
+	msg.ParseMode = "Markdown"
+	user.Bot.Send(msg)
+
+	// Просим ввести номер
+	msg = tgbotapi.NewMessage(c.ChatID, "Введите номер наименования прайслиста, который хотите выбрать.")
 	user.Bot.Send(msg)
 	c.Step = 2
 }
@@ -115,14 +140,39 @@ func (c *CreatePriceList) ShowMenu(update tgbotapi.Update, user *state.UserConte
 func (c *CreatePriceList) Handle(update tgbotapi.Update, user *state.UserContext) state.State {
 	switch c.Step {
 	case 1:
+		// Начальное состояние
 		msg := tgbotapi.NewMessage(c.ChatID, "Введите название прайслиста.")
 		user.Bot.Send(msg)
 		c.Step++
 		return c
 
 	case 2:
-		c.PriceList.Name = update.Message.Text
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите цену водителя.")
+		// Обработка выбора прайс-листа по номеру
+		number, err := parseInt(update.Message.Text)
+		if err != nil || number <= 0 {
+			msg := tgbotapi.NewMessage(c.ChatID, "Неверный номер. Попробуйте снова.")
+			user.Bot.Send(msg)
+			return c
+		}
+
+		priceLists, err := user.Storage.GetAllMainPriceLists()
+		if err != nil {
+			msg := tgbotapi.NewMessage(c.ChatID, "Ошибка при получении списка прайс-листов: "+err.Error())
+			user.Bot.Send(msg)
+			return c
+		}
+
+		if number > len(priceLists) {
+			msg := tgbotapi.NewMessage(c.ChatID, "Неверный номер. Попробуйте снова.")
+			user.Bot.Send(msg)
+			return c
+		}
+
+		// Сохраняем выбранное имя
+		c.PriceList.Name = priceLists[number-1].Name
+
+		// Переходим к следующему шагу
+		msg := tgbotapi.NewMessage(c.ChatID, "Введите цену водителя.")
 		user.Bot.Send(msg)
 		c.Step++
 		return c
@@ -155,20 +205,64 @@ func (c *CreatePriceList) Handle(update tgbotapi.Update, user *state.UserContext
 
 	case 5:
 		c.PriceList.Description = update.Message.Text
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Введите ID контрагента.")
+
+		// Получаем список контрагентов
+		contractors, err := user.Storage.GetAllContractors()
+		if err != nil {
+			msg := tgbotapi.NewMessage(c.ChatID, "Ошибка при получении списка контрагентов: "+err.Error())
+			user.Bot.Send(msg)
+			return c
+		}
+
+		if len(contractors) == 0 {
+			msg := tgbotapi.NewMessage(c.ChatID, "📭 Список контрагентов пуст.")
+			user.Bot.Send(msg)
+			return c
+		}
+
+		// Выводим список контрагентов с их ID
+		var sb strings.Builder
+		sb.WriteString("📋 *Список контрагентов:*\n")
+		for i, contractor := range contractors {
+			sb.WriteString(fmt.Sprintf("%d. %s (ID: %d)\n", i+1, contractor.Name, contractor.ID))
+		}
+
+		msg := tgbotapi.NewMessage(c.ChatID, sb.String())
+		msg.ParseMode = "Markdown"
+		user.Bot.Send(msg)
+
+		// Просим ввести номер
+		msg = tgbotapi.NewMessage(c.ChatID, "Введите номер контрагента, которому будет принадлежать прайс-лист.")
 		user.Bot.Send(msg)
 		c.Step++
 		return c
 
 	case 6:
-		contractorID, err := parseInt(update.Message.Text)
-		if err != nil {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Неверный формат ID контрагента. Попробуйте снова.")
+		// Обработка выбора контрагента по номеру
+		number, err := parseInt(update.Message.Text)
+		if err != nil || number <= 0 {
+			msg := tgbotapi.NewMessage(c.ChatID, "Неверный номер. Попробуйте снова.")
 			user.Bot.Send(msg)
 			return c
 		}
-		c.PriceList.ContractorID = int64(contractorID)
 
+		contractors, err := user.Storage.GetAllContractors()
+		if err != nil {
+			msg := tgbotapi.NewMessage(c.ChatID, "Ошибка при получении списка контрагентов: "+err.Error())
+			user.Bot.Send(msg)
+			return c
+		}
+
+		if number > len(contractors) {
+			msg := tgbotapi.NewMessage(c.ChatID, "Неверный номер. Попробуйте снова.")
+			user.Bot.Send(msg)
+			return c
+		}
+
+		// Сохраняем выбранный ID контрагента
+		c.PriceList.ContractorID = contractors[number-1].ID
+
+		// Сохраняем прайс-лист
 		err = user.Storage.CreatePriceList(&c.PriceList)
 		if err != nil {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка при сохранении прайслиста: "+err.Error())
@@ -178,6 +272,7 @@ func (c *CreatePriceList) Handle(update tgbotapi.Update, user *state.UserContext
 			user.Bot.Send(msg)
 		}
 
+		// Возврат в главное меню
 		user.SetState(user.Main)
 		user.GetState().ShowMenu(update, user)
 		return user.Main

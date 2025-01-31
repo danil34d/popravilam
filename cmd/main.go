@@ -39,7 +39,7 @@ func main() {
 	}
 	defer mystorage.Close()
 
-	exc := excel.NewExcelimpl(mystorage, "./xslss")
+	exc := excel.NewExcelImpl(mystorage, "./xslss")
 	if err != nil {
 		panic("эксель слой не загрузился")
 	}

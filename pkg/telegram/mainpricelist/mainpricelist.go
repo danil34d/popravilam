@@ -105,7 +105,7 @@ func (e *MainPriceList) Handle(update tgbotapi.Update, user *state.UserContext) 
 			}
 
 			// Передаём файл в функцию для обработки
-			err = user.Ex.ParseIntoDatabase(filePath)
+			err = user.Ex.ParseExcelIntoDB(filePath)
 			if err != nil {
 				msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Ошибка обработки файла: "+err.Error())
 				user.Bot.Send(msg)

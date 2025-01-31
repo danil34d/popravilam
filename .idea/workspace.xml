@@ -5,20 +5,16 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="de343816-b88c-4c76-95c7-49905158ed41" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/data/mydatabase.db" beforeDir="false" afterPath="$PROJECT_DIR$/data/mydatabase.db" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/downloads/file_10.xlsx" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/downloads/file_11.xlsx" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/downloads/file_12.xlsx" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/downloads/file_8.xlsx" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/downloads/file_9.xlsx" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/cmd/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/main.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/go.mod" beforeDir="false" afterPath="$PROJECT_DIR$/go.mod" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/go.sum" beforeDir="false" afterPath="$PROJECT_DIR$/go.sum" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/storage/excelStorage.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/storage/excelStorage.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/internal/storage/sqllite.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/storage/sqllite.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/pkg/excel/excel.go" beforeDir="false" afterPath="$PROJECT_DIR$/pkg/excel/excel.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/pkg/telegram/contractors/contractosmenu.go" beforeDir="false" afterPath="$PROJECT_DIR$/pkg/telegram/contractors/contractosmenu.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/pkg/telegram/mainmenu/mainmenu.go" beforeDir="false" afterPath="$PROJECT_DIR$/pkg/telegram/mainmenu/mainmenu.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/pkg/telegram/mainpricelist/mainpricelist.go" beforeDir="false" afterPath="$PROJECT_DIR$/pkg/telegram/mainpricelist/mainpricelist.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/pkg/telegram/pricelists/pricelists.go" beforeDir="false" afterPath="$PROJECT_DIR$/pkg/telegram/pricelists/pricelists.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/xslss/database.xlsx" beforeDir="false" afterPath="$PROJECT_DIR$/xslss/database.xlsx" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/xslss/database_export.xlsx" beforeDir="false" afterPath="$PROJECT_DIR$/xslss/database_export.xlsx" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -51,7 +47,7 @@
     "git-widget-placeholder": "master",
     "go.import.settings.migrated": "true",
     "go.sdk.automatically.set": "true",
-    "last_opened_file_path": "/home/nikit/Рабочий стол/gittrain",
+    "last_opened_file_path": "/home/nikit/Рабочий стол/POTOMSELI",
     "node.js.detected.package.eslint": "true",
     "node.js.selected.package.eslint": "(autodetect)",
     "nodejs_package_manager_path": "npm"

@@ -11,6 +11,7 @@ import (
 )
 
 type ContractorsMenu struct {
+	contractors          []models.Contractor
 	Step                 int
 	SelectedContractorID int
 }
@@ -68,10 +69,33 @@ func (s *ContractorsMenu) Handle(update tgbotapi.Update, user *state.UserContext
 			return user.GetState()
 
 		case "edit_contractor":
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите ID контрагента для редактирования:")
+			// Получаем список контрагентов
+
+			tmp, err := user.Storage.GetAllContractors()
+			s.contractors = tmp
+			if err != nil {
+				msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Ошибка при получении списка контрагентов: "+err.Error())
+				user.Bot.Send(msg)
+			}
+
+			if len(s.contractors) == 0 {
+				msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "📭 Список контрагентов пуст.")
+				user.Bot.Send(msg)
+			}
+			var sb strings.Builder
+			// Выводим список контрагентов с их ID
+			sb.WriteString("📋 *Список контрагентов:*\n")
+			for i, contractor := range s.contractors {
+				sb.WriteString(fmt.Sprintf("%d. %s (ID: %d)\n", i+1, contractor.Name, contractor.ID))
+			}
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, sb.String())
+			msg.ParseMode = "Markdown"
+			user.Bot.Send(msg)
+
+			// Просим ввести номер
+			msg = tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Введите номер контрагента, которого хотите отредактировать")
 			user.Bot.Send(msg)
 			s.Step = 2
-			return s
 
 		case "main_menu":
 			user.SetState(user.Main)
@@ -86,28 +110,30 @@ func (s *ContractorsMenu) Handle(update tgbotapi.Update, user *state.UserContext
 
 	case 2:
 		if update.Message == nil {
-			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Пожалуйста, введите ID контрагента.")
+			msg := tgbotapi.NewMessage(update.CallbackQuery.Message.Chat.ID, "Пожалуйста, введите номер контрагента.")
 			user.Bot.Send(msg)
 			return s
 		}
 
-		id, err := parseIDFromMessage(update.Message.Text)
-		if err != nil {
+		num, err := parseIDFromMessage(update.Message.Text)
+		if err != nil && num < len(s.contractors)-1 && num > 1 {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, "Некорректный ввод. Убедитесь, что вы ввели целое число.")
 			user.Bot.Send(msg)
 			return s
 		}
 
-		contractor, err := user.Storage.FindContractorById(strconv.Itoa(id))
+		id := s.contractors[num-1].ID
+
+		contractor, err := user.Storage.FindContractorById(strconv.FormatInt(id, 10))
 		if err != nil {
-			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Контрагент с ID %d не найден.", id))
+			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("Контрагент с ID %d не найден."))
 			user.Bot.Send(msg)
 			s.Step = 0
 			s.ShowMenu(update, user)
 			return s
 		}
 
-		s.SelectedContractorID = id
+		s.SelectedContractorID = int(id)
 		msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf(
 			"Контрагент найден: *%s*.\nВыберите действие:",
 			contractor.Name,
@@ -384,4 +410,9 @@ func (e *EditContractorMachines) Handle(update tgbotapi.Update, user *state.User
 		return user.Main
 	}
 	return e
+}
+
+func parseInt(s string) (int, error) {
+	val, err := strconv.Atoi(s)
+	return val, err
 }
